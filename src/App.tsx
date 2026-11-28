@@ -9,11 +9,12 @@ import { OzelOzelliklerSaglayici } from './OrtakHavuz/OzelOzelliklerHafizasi';
 import { OnSiparisSaglayici } from './OrtakHavuz/OnSiparisHafizasi';
 import { KuryePaneli } from './VitrinOdasi/KuryePaneli/KuryePaneli';
 import { KuryeGirisEkrani } from './VitrinOdasi/KuryePaneli/KuryeGirisEkrani';
+import { kuryeHesabiAktifMi } from './MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 const KuryeUygulamaIcerigi: React.FC = () => {
   const { aktifKullanici } = kullaniciHafizasiKullan();
 
-  if (!aktifKullanici || aktifKullanici.rol !== 'kurye') {
+  if (!kuryeHesabiAktifMi(aktifKullanici)) {
     return <KuryeGirisEkrani />;
   }
 

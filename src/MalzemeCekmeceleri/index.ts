@@ -58,6 +58,7 @@ export * from "./Degerlendirme/degerlendirmeDeposu";
 export { telefonGecerliMi, telefonuStandartlastir, telefonCanliDurumunuGetir, telefonMaskele } from "./Dogrulama/telefonDogrulayici";
 
 // Güvenlik Zırhı Logic
+export * from "./GuvenlikZirhi/BotVeDenemeKorumasi";
 export * from "./GuvenlikZirhi/IcerikGuvenlikFiltresi";
 export * from "./GuvenlikZirhi/KorlemeKancasi";
 export * from "./GuvenlikZirhi/MetinMaskeleyici";
@@ -68,6 +69,7 @@ export * from "./GuvenlikZirhi/ZirhTipleri";
 export * from "./HukukVeSozlesmeler/hukukDeposu";
 export * from "./HukukVeSozlesmeler/hukukiDelilServisi";
 export * from "./HukukVeSozlesmeler/tipler";
+export * from "./HukukVeSozlesmeler/useCanliSozlesmeler";
 
 // Kurye Teslimat Logic
 export * from "./KuryeTeslimat/KuryePinServisi";

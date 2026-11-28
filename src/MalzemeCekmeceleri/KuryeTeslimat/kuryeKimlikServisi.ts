@@ -10,6 +10,12 @@ import {
 } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import type { HukukiSozlesme } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/tipler';
 
+import {
+  denemeKaydet,
+  denemeLimitiKontrolEt,
+  denemeLimitiniSifirla
+} from '@/src/MalzemeCekmeceleri/GuvenlikZirhi/BotVeDenemeKorumasi';
+
 export const KURYE_GUVENLIK_SORULARI = [
   'İlk motorunuzun veya aracınızın markası nedir?',
   'Doğduğunuz ilçe veya mahalle adı nedir?',
@@ -47,9 +53,6 @@ export const AFYON_ILCELERI = [
 ] as const;
 
 const YEREL_KURYE_DEPOSU = 'afyon_yerel_kurye_hesaplari_v1';
-const SIFIRLAMA_HIZ_ANAHTARI = 'afyon_kurye_sifre_sifirlama_sinir_v1';
-const MAKS_DENEME = 5;
-const PENCERE_SURESI_MS = 5 * 60 * 1000;
 
 export interface KuryeKayitBilgisi {
   ad_soyad: string;
@@ -69,13 +72,26 @@ export interface KuryeKimlikSonucu {
   basarili: boolean;
   mesaj: string;
   kullanici?: Kullanici;
+  kilitKalanSaniye?: number;
 }
 
-interface HizSiniriKaydi {
-  denemeler: number[];
+/**
+ * Yalnızca rolü `'kurye'` olan, Süper Admin tarafından onaylanmış (`onayli_mi === true`)
+ * ve askıda/beklemede/reddedilmiş olmayan hesapların aktif panele erişmesine izin verir.
+ */
+export function kuryeHesabiAktifMi(
+  kullanici: Partial<Kullanici> | null | undefined
+): boolean {
+  if (!kullanici) return false;
+  if (kullanici.rol !== 'kurye') return false;
+  if (kullanici.askida_mi === true) return false;
+  if (kullanici.onayli_mi !== true) return false;
+  const durum = String(kullanici.onay_durumu || '').trim().toLowerCase();
+  if (durum === 'beklemede' || durum === 'askida' || durum === 'reddedildi') {
+    return false;
+  }
+  return true;
 }
-
-const bellekHizSiniri = new Map<string, HizSiniriKaydi>();
 
 function telefonTemizle(tel: string): string {
   const rakamlar = String(tel || '').replace(/\D/g, '');
@@ -149,66 +165,6 @@ function yerelKuryeKaydet(kayit: any): void {
   }
 }
 
-function hizSiniriHaritasiOku(): Record<string, HizSiniriKaydi> {
-  if (typeof localStorage === 'undefined') return {};
-  try {
-    const ham = localStorage.getItem(SIFIRLAMA_HIZ_ANAHTARI);
-    const parsed = ham ? JSON.parse(ham) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function hizSiniriHaritasiYaz(harita: Record<string, HizSiniriKaydi>): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(SIFIRLAMA_HIZ_ANAHTARI, JSON.stringify(harita));
-  } catch {
-    // Yoksay
-  }
-}
-
-function sifirlamaLimitiKontrolEt(standartTel: string): { izinli: boolean; kalanSaniye: number } {
-  const simdi = Date.now();
-  const harita = hizSiniriHaritasiOku();
-  const bellekKayit = bellekHizSiniri.get(standartTel)?.denemeler || [];
-  const depoKayit = harita[standartTel]?.denemeler || [];
-  const birlesik = Array.from(new Set([...bellekKayit, ...depoKayit]))
-    .filter((z) => simdi - z < PENCERE_SURESI_MS)
-    .sort((a, b) => a - b);
-
-  if (birlesik.length >= MAKS_DENEME) {
-    const enEski = birlesik[0];
-    const kalanMs = PENCERE_SURESI_MS - (simdi - enEski);
-    return { izinli: false, kalanSaniye: Math.max(1, Math.ceil(kalanMs / 1000)) };
-  }
-  return { izinli: true, kalanSaniye: 0 };
-}
-
-function basarisizSifirlamaDenemesiEkle(standartTel: string): number {
-  const simdi = Date.now();
-  const harita = hizSiniriHaritasiOku();
-  const bellekKayit = bellekHizSiniri.get(standartTel)?.denemeler || [];
-  const depoKayit = harita[standartTel]?.denemeler || [];
-  const guncel = Array.from(new Set([...bellekKayit, ...depoKayit, simdi]))
-    .filter((z) => simdi - z < PENCERE_SURESI_MS)
-    .sort((a, b) => a - b);
-
-  bellekHizSiniri.set(standartTel, { denemeler: guncel });
-  harita[standartTel] = { denemeler: guncel };
-  hizSiniriHaritasiYaz(harita);
-
-  return Math.max(0, MAKS_DENEME - guncel.length);
-}
-
-function sifirlamaLimitiniTemizle(standartTel: string): void {
-  bellekHizSiniri.delete(standartTel);
-  const harita = hizSiniriHaritasiOku();
-  delete harita[standartTel];
-  hizSiniriHaritasiYaz(harita);
-}
-
 async function tumKullanicilardanTelefonlaBul(standartTelefon: string): Promise<any | null> {
   if (canliFirebaseAktifMi()) {
     const liste = await koleksiyonGetir<any>('kullanicilar');
@@ -247,27 +203,74 @@ function guvenliKullaniciNesnesi(ham: any): Kullanici {
 }
 
 /**
- * Yalnızca `rol === 'kurye'` hesaplarının giriş yapmasına izin verir.
- * Müşteri, mutfak, şube veya yönetici hesaplarını kesin olarak reddeder; master/test şifre içermez.
+ * Yalnızca `rol === 'kurye'` ve Süper Admin tarafından onaylanmış aktif hesapların girişine izin verir.
+ * 1 dakikada 5 hatalı denemeden sonra 60 saniye kilitleme uygular.
  */
 export async function kuryeGirisYap(
   telefon: string,
   sifre: string
 ): Promise<KuryeKimlikSonucu> {
+  const standartTelefon = telefonTemizle(telefon);
+  const denemeAnahtari = standartTelefon || 'genel_giris';
+
+  const genelSinir = denemeLimitiKontrolEt('giris', 'genel_giris');
+  if (!genelSinir.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: genelSinir.kalanSaniye,
+      mesaj: genelSinir.mesaj || `Lütfen ${genelSinir.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
+  const telefonSiniri = denemeLimitiKontrolEt('giris', denemeAnahtari);
+  if (!telefonSiniri.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: telefonSiniri.kalanSaniye,
+      mesaj: telefonSiniri.mesaj || `Lütfen ${telefonSiniri.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
   const telKontrol = telefonGecerliMi(telefon);
   if (!telKontrol.gecerli) {
+    const deneme = denemeKaydet('giris', 'genel_giris');
+    if (deneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: deneme.kalanSaniye,
+        mesaj: `Çok fazla hatalı giriş denemesi. Güvenliğiniz için ${deneme.kalanSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: telKontrol.hata || 'Geçerli bir cep telefonu giriniz.' };
   }
 
   const temizSifre = String(sifre || '').trim();
   if (!temizSifre) {
+    const deneme = denemeKaydet('giris', denemeAnahtari);
+    denemeKaydet('giris', 'genel_giris');
+    if (deneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: deneme.kalanSaniye,
+        mesaj: `Çok fazla hatalı giriş denemesi. Lütfen ${deneme.kalanSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: 'Lütfen şifrenizi giriniz.' };
   }
 
-  const standartTelefon = telefonTemizle(telefon);
-  const kayit = await tumKullanicardanBul(standartTelefon);
+  const kayit = await tumKullanicilardanTelefonlaBul(standartTelefon);
 
   if (!kayit) {
+    const telDeneme = denemeKaydet('giris', denemeAnahtari);
+    const genelDeneme = denemeKaydet('giris', 'genel_giris');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Çok fazla hatalı giriş denemesi yapıldı. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
     return {
       basarili: false,
       mesaj: 'Bu telefon numarası ile kayıtlı kurye hesabı bulunamadı.'
@@ -275,9 +278,38 @@ export async function kuryeGirisYap(
   }
 
   if (kayit.rol !== 'kurye') {
+    const telDeneme = denemeKaydet('giris', denemeAnahtari);
+    const genelDeneme = denemeKaydet('giris', 'genel_giris');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Çok fazla yetkisiz giriş denemesi. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
     return {
       basarili: false,
       mesaj: 'Bu panel yalnızca yetkili kurye personeli içindir.'
+    };
+  }
+
+  const sifreGecerli = await sifreDogrula(kayit, temizSifre);
+  if (!sifreGecerli) {
+    const telDeneme = denemeKaydet('giris', denemeAnahtari);
+    const genelDeneme = denemeKaydet('giris', 'genel_giris');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `5 hatalı giriş denemesi sınırına ulaşıldı. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
+    const kalan = Math.min(telDeneme.kalanHak, genelDeneme.kalanHak);
+    return {
+      basarili: false,
+      mesaj: `Telefon numarası veya şifre hatalı. Kalan deneme hakkı: ${kalan}`
     };
   }
 
@@ -295,13 +327,16 @@ export async function kuryeGirisYap(
     };
   }
 
-  const sifreGecerli = await sifreDogrula(kayit, temizSifre);
-  if (!sifreGecerli) {
+  if (!kuryeHesabiAktifMi(kayit)) {
     return {
       basarili: false,
-      mesaj: 'Telefon numarası veya şifre hatalı.'
+      mesaj:
+        'Hesabınız henüz Süper Admin / Patron tarafından onaylanmadı. Onaylandıktan sonra panele giriş yapabilirsiniz.'
     };
   }
+
+  denemeLimitiniSifirla('giris', denemeAnahtari);
+  denemeLimitiniSifirla('giris', 'genel_giris');
 
   return {
     basarili: true,
@@ -310,50 +345,80 @@ export async function kuryeGirisYap(
   };
 }
 
-async function tumKullanicardanBul(standartTelefon: string): Promise<any | null> {
-  return tumKullanicilardanTelefonlaBul(standartTelefon);
-}
-
 /**
  * Rol izolasyonlu kendi kendine kurye kayıt akışı.
- * `onayli_mi: false`, `onay_durumu: 'beklemede'`, `rol: 'kurye'` olarak kaydeder,
- * Patron bildirimine başvuruyu düşürür ve 3 zorunlu sözleşmeyi RFC 3161 + SHA-256 ile damgalar.
+ * Hesap varsayılan olarak onaysız (`onayli_mi: false`, `onay_durumu: 'beklemede'`, `rol: 'kurye'`) oluşur.
+ * Süper Admin onaylamadan operasyon ekranlarına ve canlı siparişlere geçemez.
  */
 export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimlikSonucu> {
+  const standartTelOn = telefonTemizle(girdi.telefon) || 'genel_kayit';
+
+  const genelSinir = denemeLimitiKontrolEt('kayit', 'genel_kayit');
+  if (!genelSinir.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: genelSinir.kalanSaniye,
+      mesaj: genelSinir.mesaj || `Çok fazla kayıt denemesi. Lütfen ${genelSinir.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
+  const telSinir = denemeLimitiKontrolEt('kayit', standartTelOn);
+  if (!telSinir.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: telSinir.kalanSaniye,
+      mesaj: telSinir.mesaj || `Çok fazla kayıt denemesi. Lütfen ${telSinir.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
+  const kayitHatasiDondur = (mesaj: string): KuryeKimlikSonucu => {
+    const genel = denemeKaydet('kayit', 'genel_kayit');
+    const tel = denemeKaydet('kayit', standartTelOn);
+    const kilit = Math.max(genel.kalanSaniye, tel.kalanSaniye);
+    if (genel.kilitlendi || tel.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilit,
+        mesaj: `Çok fazla tekrarlı kayıt denemesi yapıldı. Lütfen ${kilit} saniye bekleyiniz.`
+      };
+    }
+    return { basarili: false, mesaj };
+  };
+
   const adSoyad = String(girdi.ad_soyad || '').trim();
   if (adSoyad.length < 3) {
-    return { basarili: false, mesaj: 'Lütfen adınızı ve soyadınızı eksiksiz giriniz.' };
+    return kayitHatasiDondur('Lütfen adınızı ve soyadınızı eksiksiz giriniz.');
   }
 
   const telKontrol = telefonGecerliMi(girdi.telefon);
   if (!telKontrol.gecerli) {
-    return { basarili: false, mesaj: telKontrol.hata || 'Geçerli bir Türkiye cep telefonu giriniz.' };
+    return kayitHatasiDondur(telKontrol.hata || 'Geçerli bir Türkiye cep telefonu giriniz.');
   }
 
   const temizSifre = String(girdi.sifre || '').trim();
   if (temizSifre.length < 6) {
-    return { basarili: false, mesaj: 'Şifreniz en az 6 karakter olmalıdır.' };
+    return kayitHatasiDondur('Şifreniz en az 6 karakter olmalıdır.');
   }
 
   const guvenlikSorusu = String(girdi.guvenlik_sorusu || '').trim();
   const guvenlikCevabi = guvenlikCevabiniNormalizeEt(girdi.guvenlik_cevabi);
   if (!guvenlikSorusu || guvenlikCevabi.length < 2) {
-    return { basarili: false, mesaj: 'Lütfen şifre sıfırlama için güvenlik sorusu ve cevabını giriniz.' };
+    return kayitHatasiDondur('Lütfen şifre sıfırlama için güvenlik sorusu ve cevabını giriniz.');
   }
 
   const aracTipi = String(girdi.arac_tipi || '').trim();
   if (!aracTipi) {
-    return { basarili: false, mesaj: 'Lütfen araç tipinizi seçiniz.' };
+    return kayitHatasiDondur('Lütfen araç tipinizi seçiniz.');
   }
 
   const aracPlakaGerekli = aracTipi === 'Motosiklet' || aracTipi === 'Otomobil';
   const plaka = String(girdi.plaka || '').trim().toUpperCase();
   if (aracPlakaGerekli && plaka.length < 5) {
-    return { basarili: false, mesaj: `${aracTipi} seçimi için araç plakası zorunludur.` };
+    return kayitHatasiDondur(`${aracTipi} seçimi için araç plakası zorunludur.`);
   }
 
   if (!girdi.ehliyet_durumu || !girdi.belge_beyani) {
-    return { basarili: false, mesaj: 'Lütfen ehliyet ve adli sicil / belge beyanını seçiniz.' };
+    return kayitHatasiDondur('Lütfen ehliyet ve adli sicil / belge beyanını seçiniz.');
   }
 
   const onaylananListe = Array.isArray(girdi.onaylanan_sozlesmeler)
@@ -369,24 +434,21 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
   );
 
   if (eksikZorunlu.length > 0) {
-    return {
-      basarili: false,
-      mesaj: `Kayıt işlemini tamamlamak için tüm zorunlu sözleşmeleri (${eksikZorunlu
+    return kayitHatasiDondur(
+      `Kayıt işlemini tamamlamak için tüm zorunlu sözleşmeleri (${eksikZorunlu
         .map((s) => s.kisaBaslik || s.baslik)
         .join(', ')}) açıp okuyarak onaylamalısınız.`
-    };
+    );
   }
 
   const standartTelefon = telefonTemizle(girdi.telefon);
   const mevcut = await tumKullanicilardanTelefonlaBul(standartTelefon);
   if (mevcut) {
-    return {
-      basarili: false,
-      mesaj:
-        mevcut.rol === 'kurye'
-          ? 'Bu cep telefonu numarasıyla zaten bir kurye kaydı mevcut.'
-          : 'Bu telefon numarası sistemde farklı bir kullanıcı hesabına kayıtlı.'
-    };
+    return kayitHatasiDondur(
+      mevcut.rol === 'kurye'
+        ? 'Bu cep telefonu numarasıyla zaten bir kurye kaydı mevcut.'
+        : 'Bu telefon numarası sistemde farklı bir kullanıcı hesabına kayıtlı.'
+    );
   }
 
   const duzgunTelefon = duzgunTelefonFormatla(standartTelefon);
@@ -479,42 +541,86 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     console.warn('Kurye kayıt hukuki damgalama uyarısı:', err);
   });
 
+  // Tekrarlı bot kayıt saldırılarını önlemek için gönderim sayacını kaydet
+  denemeKaydet('kayit', 'genel_kayit');
+
   return {
     basarili: true,
-    mesaj: 'Kurye başvurunuz alındı! Sözleşmeleriniz zaman damgası ile mühürlendi; patron onayı bekleniyor.',
+    mesaj:
+      'Kurye başvurunuz alındı! Sözleşmeleriniz zaman damgası ile mühürlendi; Süper Admin onayı sonrasında giriş yapabilirsiniz.',
     kullanici: guvenliKullaniciNesnesi(kullaniciBelgesi)
   };
 }
 
 /**
  * Şifre sıfırlama için yalnızca kurye rolündeki hesabın güvenlik sorusunu döner.
+ * 1 dakikada 5 hatalı/tekrarlı denemeden sonra 60 saniye bekleme kilidi uygular.
  */
 export async function kuryeGuvenlikSorusuGetir(telefon: string): Promise<{
   basarili: boolean;
   soru?: string;
   mesaj?: string;
+  kilitKalanSaniye?: number;
 }> {
-  const telKontrol = telefonGecerliMi(telefon);
-  if (!telKontrol.gecerli) {
-    return { basarili: false, mesaj: telKontrol.hata || 'Geçerli bir cep telefonu giriniz.' };
-  }
+  const standartTel = telefonTemizle(telefon) || 'genel_sifirla';
 
-  const standartTel = telefonTemizle(telefon);
-  const sinir = sifirlamaLimitiKontrolEt(standartTel);
-  if (!sinir.izinli) {
-    const dk = Math.ceil(sinir.kalanSaniye / 60);
+  const genelSinir = denemeLimitiKontrolEt('sifre_sifirla', 'genel_sifirla');
+  if (!genelSinir.izinli) {
     return {
       basarili: false,
-      mesaj: `Çok fazla hatalı deneme yapıldı. Güvenlik nedeniyle yaklaşık ${dk} dakika (${sinir.kalanSaniye} sn) sonra tekrar deneyiniz.`
+      kilitKalanSaniye: genelSinir.kalanSaniye,
+      mesaj: genelSinir.mesaj || `Çok fazla deneme yapıldı. Lütfen ${genelSinir.kalanSaniye} saniye bekleyiniz.`
     };
+  }
+
+  const telSiniri = denemeLimitiKontrolEt('sifre_sifirla', standartTel);
+  if (!telSiniri.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: telSiniri.kalanSaniye,
+      mesaj: telSiniri.mesaj || `Çok fazla deneme yapıldı. Lütfen ${telSiniri.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
+  const telKontrol = telefonGecerliMi(telefon);
+  if (!telKontrol.gecerli) {
+    const deneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    if (deneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: deneme.kalanSaniye,
+        mesaj: `Çok fazla hatalı deneme. Lütfen ${deneme.kalanSaniye} saniye bekleyiniz.`
+      };
+    }
+    return { basarili: false, mesaj: telKontrol.hata || 'Geçerli bir cep telefonu giriniz.' };
   }
 
   const kayit = await tumKullanicilardanTelefonlaBul(standartTel);
   if (!kayit) {
+    const telDeneme = denemeKaydet('sifre_sifirla', standartTel);
+    const genelDeneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Çok fazla deneme yapıldı. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: 'Bu cep telefonu numarası ile kayıtlı kurye bulunamadı.' };
   }
 
   if (kayit.rol !== 'kurye') {
+    const telDeneme = denemeKaydet('sifre_sifirla', standartTel);
+    const genelDeneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Çok fazla yetkisiz deneme yapıldı. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: 'Bu panel yalnızca yetkili kurye personeli içindir.' };
   }
 
@@ -532,15 +638,43 @@ export async function kuryeGuvenlikSorusuGetir(telefon: string): Promise<{
 }
 
 /**
- * Güvenlik sorusu doğrulamalı kurye şifre sıfırlama (5 deneme / 5 dakika hız sınırlı).
+ * Güvenlik sorusu doğrulamalı kurye şifre sıfırlama (1 dakikada 5 deneme / 60 saniye kilit).
  */
 export async function kuryeSifreSifirla(param: {
   telefon: string;
   guvenlikCevabi: string;
   yeniSifre: string;
-}): Promise<{ basarili: boolean; mesaj: string }> {
+}): Promise<{ basarili: boolean; mesaj: string; kilitKalanSaniye?: number }> {
+  const standartTel = telefonTemizle(param.telefon) || 'genel_sifirla';
+
+  const genelSinir = denemeLimitiKontrolEt('sifre_sifirla', 'genel_sifirla');
+  if (!genelSinir.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: genelSinir.kalanSaniye,
+      mesaj: genelSinir.mesaj || `5 deneme sınırına ulaşıldı. Lütfen ${genelSinir.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
+  const sinir = denemeLimitiKontrolEt('sifre_sifirla', standartTel);
+  if (!sinir.izinli) {
+    return {
+      basarili: false,
+      kilitKalanSaniye: sinir.kalanSaniye,
+      mesaj: sinir.mesaj || `5 deneme sınırına ulaşıldı. Lütfen ${sinir.kalanSaniye} saniye bekleyiniz.`
+    };
+  }
+
   const telKontrol = telefonGecerliMi(param.telefon);
   if (!telKontrol.gecerli) {
+    const deneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    if (deneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: deneme.kalanSaniye,
+        mesaj: `Çok fazla hatalı deneme. Lütfen ${deneme.kalanSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: telKontrol.hata || 'Geçerli bir cep telefonu giriniz.' };
   }
 
@@ -549,22 +683,32 @@ export async function kuryeSifreSifirla(param: {
     return { basarili: false, mesaj: 'Yeni şifreniz en az 6 karakter olmalıdır.' };
   }
 
-  const standartTel = telefonTemizle(param.telefon);
-  const sinir = sifirlamaLimitiKontrolEt(standartTel);
-  if (!sinir.izinli) {
-    const dk = Math.ceil(sinir.kalanSaniye / 60);
-    return {
-      basarili: false,
-      mesaj: `5 başarısız deneme sınırına ulaşıldı. Lütfen ${dk} dakika (${sinir.kalanSaniye} sn) bekleyiniz.`
-    };
-  }
-
   const kayit = await tumKullanicilardanTelefonlaBul(standartTel);
   if (!kayit) {
+    const telDeneme = denemeKaydet('sifre_sifirla', standartTel);
+    const genelDeneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Çok fazla deneme yapıldı. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: 'Kurye hesabı bulunamadı.' };
   }
 
   if (kayit.rol !== 'kurye') {
+    const telDeneme = denemeKaydet('sifre_sifirla', standartTel);
+    const genelDeneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
+      return {
+        basarili: false,
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Çok fazla yetkisiz deneme yapıldı. Lütfen ${kilitSaniye} saniye bekleyiniz.`
+      };
+    }
     return { basarili: false, mesaj: 'Bu panel yalnızca yetkili kurye personeli içindir.' };
   }
 
@@ -579,20 +723,25 @@ export async function kuryeSifreSifirla(param: {
   }
 
   if (!cevapDogruMu) {
-    const kalanHak = basarisizSifirlamaDenemesiEkle(standartTel);
-    if (kalanHak <= 0) {
+    const telDeneme = denemeKaydet('sifre_sifirla', standartTel);
+    const genelDeneme = denemeKaydet('sifre_sifirla', 'genel_sifirla');
+    const kilitSaniye = Math.max(telDeneme.kalanSaniye, genelDeneme.kalanSaniye);
+    if (telDeneme.kilitlendi || genelDeneme.kilitlendi) {
       return {
         basarili: false,
-        mesaj: 'Güvenlik cevabı hatalı. 5 deneme hakkınız doldu; güvenlik için 5 dakika bekleyiniz.'
+        kilitKalanSaniye: kilitSaniye,
+        mesaj: `Güvenlik cevabı hatalı. 5 deneme hakkınız doldu; güvenlik için ${kilitSaniye} saniye bekleyiniz.`
       };
     }
+    const kalanHak = Math.min(telDeneme.kalanHak, genelDeneme.kalanHak);
     return {
       basarili: false,
       mesaj: `Güvenlik cevabı hatalı. Kalan deneme hakkı: ${kalanHak}`
     };
   }
 
-  sifirlamaLimitiniTemizle(standartTel);
+  denemeLimitiniSifirla('sifre_sifirla', standartTel);
+  denemeLimitiniSifirla('sifre_sifirla', 'genel_sifirla');
 
   const yeniTuz = rastgeleTuzUret();
   const yeniHash = await tuzluSha256(yeniSifre, yeniTuz);

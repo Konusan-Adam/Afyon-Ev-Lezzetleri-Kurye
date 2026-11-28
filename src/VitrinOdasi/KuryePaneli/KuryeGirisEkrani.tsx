@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bike,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   FileText,
@@ -27,6 +28,11 @@ import {
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 import { hukukiSozlesmeleriGetir } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import { useCanliSozlesmeler } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/useCanliSozlesmeler';
+import {
+  denemeLimitiKontrolEt,
+  formGuvenlikKontrolEt,
+  type GuvenlikIslemTipi
+} from '@/src/MalzemeCekmeceleri/GuvenlikZirhi/BotVeDenemeKorumasi';
 
 type GirisSekmesi = 'giris' | 'kayit' | 'sifre_sifirla';
 
@@ -53,6 +59,14 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [aktifSekme, setAktifSekme] = useState<GirisSekmesi>('giris');
   const [hataMesaji, setHataMesaji] = useState('');
   const [basariMesaji, setBasariMesaji] = useState('');
+  const [botTuzagi, setBotTuzagi] = useState('');
+  const [kilitKalanSaniye, setKilitKalanSaniye] = useState<number>(0);
+  const formAcilisZamaniRef = useRef<number>(Date.now());
+  const [kayitOnayBekliyorBilgi, setKayitOnayBekliyorBilgi] = useState<{
+    adSoyad: string;
+    telefon: string;
+    mesaj: string;
+  } | null>(null);
 
   // Giriş alanları
   const [girisTelefon, setGirisTelefon] = useState('');
@@ -88,18 +102,79 @@ export const KuryeGirisEkrani: React.FC = () => {
 
   const aracPlakaGerekli = aracTipi === 'Motosiklet' || aracTipi === 'Otomobil';
 
+  const sekmeIcinGenelKilitKontrolEt = (sekme: GirisSekmesi) => {
+    const islemMap: Record<GirisSekmesi, { islem: GuvenlikIslemTipi; anahtar: string }> = {
+      giris: { islem: 'giris', anahtar: 'genel_giris' },
+      kayit: { islem: 'kayit', anahtar: 'genel_kayit' },
+      sifre_sifirla: { islem: 'sifre_sifirla', anahtar: 'genel_sifirla' }
+    };
+    const hedef = islemMap[sekme];
+    const durum = denemeLimitiKontrolEt(hedef.islem, hedef.anahtar);
+    setKilitKalanSaniye(durum.izinli ? 0 : durum.kalanSaniye);
+  };
+
+  useEffect(() => {
+    sekmeIcinGenelKilitKontrolEt(aktifSekme);
+    formAcilisZamaniRef.current = Date.now();
+    setBotTuzagi('');
+  }, [aktifSekme, bulunanGuvenlikSorusu]);
+
+  useEffect(() => {
+    if (kilitKalanSaniye <= 0) return;
+    const zamanlayici = window.setInterval(() => {
+      setKilitKalanSaniye((onceki) => {
+        if (onceki <= 1) {
+          setHataMesaji('');
+          return 0;
+        }
+        return onceki - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(zamanlayici);
+  }, [kilitKalanSaniye]);
+
   const sekmeDegistir = (sekme: GirisSekmesi) => {
     setAktifSekme(sekme);
     setHataMesaji('');
     setBasariMesaji('');
+    setKayitOnayBekliyorBilgi(null);
+    setBotTuzagi('');
+    formAcilisZamaniRef.current = Date.now();
+  };
+
+  const botVeHizKorumasiDogrula = (): boolean => {
+    if (kilitKalanSaniye > 0) {
+      setHataMesaji(
+        `Çok fazla deneme yapıldı. Güvenliğiniz için lütfen ${kilitKalanSaniye} saniye bekleyiniz.`
+      );
+      return false;
+    }
+
+    const kontrol = formGuvenlikKontrolEt({
+      tuzakDegeri: botTuzagi,
+      formAcilisZamaniMs: formAcilisZamaniRef.current
+    });
+    if (!kontrol.gecerli) {
+      setHataMesaji(
+        kontrol.mesaj || 'Güvenlik doğrulaması başarısız oldu. Lütfen tekrar deneyiniz.'
+      );
+      return false;
+    }
+    return true;
   };
 
   const handleGirisSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setHataMesaji('');
     setBasariMesaji('');
+
+    if (!botVeHizKorumasiDogrula()) return;
+
     const sonuc = await kuryeOlarakGirisYap(girisTelefon, girisSifre);
     if (!sonuc.basarili) {
+      if (sonuc.kilitKalanSaniye && sonuc.kilitKalanSaniye > 0) {
+        setKilitKalanSaniye(sonuc.kilitKalanSaniye);
+      }
       setHataMesaji(sonuc.mesaj);
     }
   };
@@ -115,6 +190,8 @@ export const KuryeGirisEkrani: React.FC = () => {
     e.preventDefault();
     setHataMesaji('');
     setBasariMesaji('');
+
+    if (!botVeHizKorumasiDogrula()) return;
 
     if (kayitSifre !== kayitSifreTekrar) {
       setHataMesaji('Girdiğiniz şifreler birbiriyle eşleşmiyor.');
@@ -147,19 +224,40 @@ export const KuryeGirisEkrani: React.FC = () => {
     });
 
     if (!sonuc.basarili) {
+      if (sonuc.kilitKalanSaniye && sonuc.kilitKalanSaniye > 0) {
+        setKilitKalanSaniye(sonuc.kilitKalanSaniye);
+      }
       setHataMesaji(sonuc.mesaj);
+      return;
     }
+
+    setKayitOnayBekliyorBilgi({
+      adSoyad: adSoyad.trim(),
+      telefon: kayitTelefon.trim(),
+      mesaj: sonuc.mesaj
+    });
+    setKayitSifre('');
+    setKayitSifreTekrar('');
+    setGuvenlikCevabi('');
+    setOkunanSozlesmeler({});
+    setOnaylananSozlesmeler({});
   };
 
   const handleGuvenlikSorusuSorgula = async (e: React.FormEvent) => {
     e.preventDefault();
     setHataMesaji('');
     setBasariMesaji('');
+
+    if (!botVeHizKorumasiDogrula()) return;
+
     setIslemde(true);
     try {
       const sonuc = await kuryeGuvenlikSorusuGetir(sifirlaTelefon);
       if (!sonuc.basarili || !sonuc.soru) {
         setBulunanGuvenlikSorusu('');
+        if (sonuc.kilitKalanSaniye && sonuc.kilitKalanSaniye > 0) {
+          setKilitKalanSaniye(sonuc.kilitKalanSaniye);
+        }
         setHataMesaji(sonuc.mesaj || 'Güvenlik sorusu alınamadı.');
       } else {
         setBulunanGuvenlikSorusu(sonuc.soru);
@@ -174,6 +272,8 @@ export const KuryeGirisEkrani: React.FC = () => {
     setHataMesaji('');
     setBasariMesaji('');
 
+    if (!botVeHizKorumasiDogrula()) return;
+
     if (yeniSifre !== yeniSifreTekrar) {
       setHataMesaji('Yeni şifreler birbiriyle eşleşmiyor.');
       return;
@@ -187,8 +287,12 @@ export const KuryeGirisEkrani: React.FC = () => {
         yeniSifre
       });
       if (!sonuc.basarili) {
+        if (sonuc.kilitKalanSaniye && sonuc.kilitKalanSaniye > 0) {
+          setKilitKalanSaniye(sonuc.kilitKalanSaniye);
+        }
         setHataMesaji(sonuc.mesaj);
       } else {
+        setKilitKalanSaniye(0);
         setBasariMesaji(sonuc.mesaj);
         setGirisTelefon(sifirlaTelefon);
         setBulunanGuvenlikSorusu('');
@@ -270,6 +374,17 @@ export const KuryeGirisEkrani: React.FC = () => {
 
         {/* Form Gövdesi */}
         <div className="p-5 sm:p-6 space-y-4">
+          {kilitKalanSaniye > 0 && (
+            <div className="p-3 rounded-2xl bg-amber-950/75 border border-amber-500/50 text-amber-200 text-xs font-semibold flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                Deneme sınırı kilidi aktif: Güvenliğiniz için{' '}
+                <strong className="font-black text-white">{kilitKalanSaniye} saniye</strong>{' '}
+                bekleyiniz.
+              </span>
+            </div>
+          )}
+
           {hataMesaji && (
             <div className="p-3 rounded-2xl bg-rose-950/75 border border-rose-500/50 text-rose-200 text-xs font-semibold flex items-start gap-2">
               <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -287,6 +402,23 @@ export const KuryeGirisEkrani: React.FC = () => {
           {/* SEKME 1: KURYE GİRİŞİ */}
           {aktifSekme === 'giris' && (
             <form onSubmit={handleGirisSubmit} className="space-y-4">
+              {/* Görünmez Bot Tuzağı (Honeypot) */}
+              <div
+                aria-hidden="true"
+                className="fixed -left-[9999px] top-0 w-px h-px overflow-hidden opacity-0 pointer-events-none"
+              >
+                <label htmlFor="kurye_giris_bot_tuzagi">Web Adresi</label>
+                <input
+                  id="kurye_giris_bot_tuzagi"
+                  name="kurumsal_web_dogrulama"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={botTuzagi}
+                  onChange={(e) => setBotTuzagi(e.target.value)}
+                />
+              </div>
+
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-purple-200">Cep Telefonu</label>
                 <div className="relative">
@@ -326,10 +458,14 @@ export const KuryeGirisEkrani: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={yukleniyor}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#180A1F] font-black text-sm shadow-lg shadow-amber-500/20 cursor-pointer disabled:opacity-50 transition-all"
+                disabled={yukleniyor || kilitKalanSaniye > 0}
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#180A1F] font-black text-sm shadow-lg shadow-amber-500/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
-                {yukleniyor ? 'Kontrol Ediliyor...' : 'Kurye Paneline Giriş Yap'}
+                {kilitKalanSaniye > 0
+                  ? `Kilitli (${kilitKalanSaniye} sn)`
+                  : yukleniyor
+                  ? 'Kontrol Ediliyor...'
+                  : 'Kurye Paneline Giriş Yap'}
               </button>
 
               <div className="flex items-center justify-between text-[11px] text-purple-300/80 pt-1">
@@ -352,8 +488,54 @@ export const KuryeGirisEkrani: React.FC = () => {
           )}
 
           {/* SEKME 2: KURYE KENDİ KENDİNE KAYIT */}
-          {aktifSekme === 'kayit' && (
+          {aktifSekme === 'kayit' && kayitOnayBekliyorBilgi && (
+            <div className="p-5 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 space-y-4 text-center">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 mx-auto flex items-center justify-center">
+                <Clock className="w-6 h-6 text-emerald-300" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-base font-black text-white">
+                  Başvurunuz Alındı — Süper Admin Onayı Bekleniyor
+                </h2>
+                <p className="text-xs text-emerald-100/90 leading-relaxed">
+                  Sayın <strong>{kayitOnayBekliyorBilgi.adSoyad}</strong> ({kayitOnayBekliyorBilgi.telefon}),{' '}
+                  {kayitOnayBekliyorBilgi.mesaj}
+                </p>
+                <p className="text-[11px] text-purple-200/80 leading-relaxed pt-1">
+                  Güvenlik gereği hesabınız onaylanana kadar operasyon ekranlarına ve canlı siparişlere erişim kapalı tutulur. Onay sonrası giriş yapabilirsiniz.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setGirisTelefon(kayitOnayBekliyorBilgi.telefon);
+                  sekmeDegistir('giris');
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] font-black text-xs cursor-pointer transition-colors"
+              >
+                Giriş Ekranına Dön
+              </button>
+            </div>
+          )}
+
+          {aktifSekme === 'kayit' && !kayitOnayBekliyorBilgi && (
             <form onSubmit={handleKayitSubmit} className="space-y-3.5 text-xs">
+              {/* Görünmez Bot Tuzağı (Honeypot) */}
+              <div
+                aria-hidden="true"
+                className="fixed -left-[9999px] top-0 w-px h-px overflow-hidden opacity-0 pointer-events-none"
+              >
+                <label htmlFor="kurye_kayit_bot_tuzagi">Web Adresi</label>
+                <input
+                  id="kurye_kayit_bot_tuzagi"
+                  name="kurumsal_kayit_dogrulama"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={botTuzagi}
+                  onChange={(e) => setBotTuzagi(e.target.value)}
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block font-bold text-purple-200">Ad Soyad</label>
@@ -618,10 +800,12 @@ export const KuryeGirisEkrani: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={yukleniyor || sozlesmelerYukleniyor || !tumZorunluOnayliMi}
+                disabled={yukleniyor || sozlesmelerYukleniyor || !tumZorunluOnayliMi || kilitKalanSaniye > 0}
                 className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 text-white font-black text-sm shadow-lg shadow-emerald-600/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
-                {yukleniyor
+                {kilitKalanSaniye > 0
+                  ? `Kilitli (${kilitKalanSaniye} sn)`
+                  : yukleniyor
                   ? 'Başvuru ve Zaman Damgası Oluşturuluyor...'
                   : 'Kurye Başvurusunu Tamamla & Damgala'}
               </button>
@@ -651,9 +835,25 @@ export const KuryeGirisEkrani: React.FC = () => {
 
               {!bulunanGuvenlikSorusu ? (
                 <form onSubmit={handleGuvenlikSorusuSorgula} className="space-y-3.5">
+                  {/* Görünmez Bot Tuzağı (Honeypot) */}
+                  <div
+                    aria-hidden="true"
+                    className="fixed -left-[9999px] top-0 w-px h-px overflow-hidden opacity-0 pointer-events-none"
+                  >
+                    <label htmlFor="kurye_sifirla1_bot_tuzagi">Web Adresi</label>
+                    <input
+                      id="kurye_sifirla1_bot_tuzagi"
+                      name="kurumsal_sifirla_dogrulama"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={botTuzagi}
+                      onChange={(e) => setBotTuzagi(e.target.value)}
+                    />
+                  </div>
                   <p className="text-xs text-purple-200/80 leading-relaxed">
                     Kurye hesabınıza kayıtlı cep telefonu numaranızı girerek güvenlik sorunuzu doğrulayın.
-                    (5 dakikada en fazla 5 hatalı deneme sınırı uygulanır.)
+                    (1 dakikada en fazla 5 hatalı deneme sonrası 60 saniye güvenlik kilidi uygulanır.)
                   </p>
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-purple-200">Kayıtlı Cep Telefonu</label>
@@ -671,14 +871,34 @@ export const KuryeGirisEkrani: React.FC = () => {
                   </div>
                   <button
                     type="submit"
-                    disabled={islemde}
-                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#180A1F] font-black text-xs cursor-pointer disabled:opacity-50 transition-all"
+                    disabled={islemde || kilitKalanSaniye > 0}
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#180A1F] font-black text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
-                    {islemde ? 'Sorgulanıyor...' : 'Güvenlik Sorusunu Getir'}
+                    {kilitKalanSaniye > 0
+                      ? `Kilitli (${kilitKalanSaniye} sn)`
+                      : islemde
+                      ? 'Sorgulanıyor...'
+                      : 'Güvenlik Sorusunu Getir'}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handleSifreSifirlaSubmit} className="space-y-3.5">
+                  {/* Görünmez Bot Tuzağı (Honeypot) */}
+                  <div
+                    aria-hidden="true"
+                    className="fixed -left-[9999px] top-0 w-px h-px overflow-hidden opacity-0 pointer-events-none"
+                  >
+                    <label htmlFor="kurye_sifirla2_bot_tuzagi">Web Adresi</label>
+                    <input
+                      id="kurye_sifirla2_bot_tuzagi"
+                      name="kurumsal_sifirla_onay_dogrulama"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={botTuzagi}
+                      onChange={(e) => setBotTuzagi(e.target.value)}
+                    />
+                  </div>
                   <div className="p-3 rounded-xl bg-[#110415] border border-amber-500/30 space-y-1">
                     <span className="text-[11px] font-bold text-amber-300">Güvenlik Sorunuz:</span>
                     <p className="text-xs text-white font-semibold">{bulunanGuvenlikSorusu}</p>
@@ -736,10 +956,14 @@ export const KuryeGirisEkrani: React.FC = () => {
                     </button>
                     <button
                       type="submit"
-                      disabled={islemde}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-50"
+                      disabled={islemde || kilitKalanSaniye > 0}
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {islemde ? 'Güncelleniyor...' : 'Şifremi Güncelle'}
+                      {kilitKalanSaniye > 0
+                        ? `Kilitli (${kilitKalanSaniye} sn)`
+                        : islemde
+                        ? 'Güncelleniyor...'
+                        : 'Şifremi Güncelle'}
                     </button>
                   </div>
                 </form>

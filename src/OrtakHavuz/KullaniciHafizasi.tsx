@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Kullanici, KullaniciRolu } from '@/src/veritabani/VeriTipleri';
 import {
   kuryeGirisYap,
+  kuryeHesabiAktifMi,
   kuryeKayitOl,
   type KuryeKayitBilgisi,
   type KuryeKimlikSonucu
@@ -38,7 +39,7 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
       const kayitliOturum = localStorage.getItem(OTURUM_ANAHTARI);
       if (!kayitliOturum) return null;
       const parsed = JSON.parse(kayitliOturum) as Kullanici;
-      if (parsed && parsed.rol === 'kurye') {
+      if (kuryeHesabiAktifMi(parsed)) {
         return parsed;
       }
       localStorage.removeItem(OTURUM_ANAHTARI);
@@ -55,7 +56,7 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
   const [goruntulenenPanel, setGoruntulenenPanel] = useState<PanelTipi>('kurye');
 
   useEffect(() => {
-    if (aktifKullanici && aktifKullanici.rol === 'kurye') {
+    if (kuryeHesabiAktifMi(aktifKullanici)) {
       localStorage.setItem(OTURUM_ANAHTARI, JSON.stringify(aktifKullanici));
     } else {
       localStorage.removeItem(OTURUM_ANAHTARI);
@@ -82,7 +83,7 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
     const sonuc = await kuryeGirisYap(telefon, sifre);
     setYukleniyor(false);
 
-    if (sonuc.basarili && sonuc.kullanici) {
+    if (sonuc.basarili && sonuc.kullanici && kuryeHesabiAktifMi(sonuc.kullanici)) {
       setAktifKullanici(sonuc.kullanici);
       setPencereAcik(false);
       setGoruntulenenPanel('kurye');
@@ -107,7 +108,7 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
     const sonuc = await kuryeKayitOl(bilgiler);
     setYukleniyor(false);
 
-    if (sonuc.basarili && sonuc.kullanici) {
+    if (sonuc.basarili && sonuc.kullanici && kuryeHesabiAktifMi(sonuc.kullanici)) {
       setAktifKullanici(sonuc.kullanici);
       setPencereAcik(false);
       setGoruntulenenPanel('kurye');
