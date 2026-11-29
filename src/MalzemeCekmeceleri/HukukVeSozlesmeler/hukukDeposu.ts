@@ -11,7 +11,6 @@ import {
   belgeKaydet,
   belgeSil
 } from '@/src/veritabani/FirebaseKoleksiyonServisi';
-import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
 
 const YEREL_LOGLAR_ANAHTARI = 'afyon_hukuki_onay_loglari_v2';
 const YEREL_CEREZ_ANAHTARI = 'afyon_cerez_tercihleri_v1';
@@ -167,18 +166,20 @@ export function sozlesmeleriCanliDinle(
         geriCagirim(sozlesmeleriSirala(liste));
       },
       (hata) => {
-        const mesaj = hata instanceof Error ? hata.message : String(hata);
-        if (
-          mesaj.includes('permission') ||
-          mesaj.includes('insufficient') ||
-          (hata as any)?.code === 'permission-denied'
-        ) {
-          firestoreHatasiniYonet(hata, IslemTipi.LIST, 'sozlesmeler');
-        }
         bellektekiSozlesmeler = {};
         geriCagirim([]);
+        const mesaj = hata instanceof Error ? hata.message : String(hata);
+        const yetkiHatasi =
+          mesaj.includes('permission') ||
+          mesaj.includes('insufficient') ||
+          (hata as any)?.code === 'permission-denied';
+        console.warn('Firestore sozlesmeler dinleme uyarısı:', mesaj);
         if (hataGeriCagirim) {
-          hataGeriCagirim('Firestore sözleşmeler koleksiyonu okunamadı.');
+          hataGeriCagirim(
+            yetkiHatasi
+              ? 'Firestore sözleşmeler koleksiyonu için okuma izni henüz tanımlanmamış.'
+              : 'Firestore sözleşmeler koleksiyonu okunamadı.'
+          );
         }
       }
     );
@@ -203,19 +204,24 @@ export async function firestoreSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
     return Object.values(bellektekiSozlesmeler);
   }
 
-  const fbSozlesmeler = await koleksiyonGetir<Record<string, any>>('sozlesmeler');
-  const yeniHarita: Record<string, HukukiSozlesme> = {};
-  const liste: HukukiSozlesme[] = [];
+  try {
+    const fbSozlesmeler = await koleksiyonGetir<Record<string, any>>('sozlesmeler');
+    const yeniHarita: Record<string, HukukiSozlesme> = {};
+    const liste: HukukiSozlesme[] = [];
 
-  for (const kayit of fbSozlesmeler) {
-    const sozlesme = belgeyiSozlesmeyeDonustur(kayit, String(kayit.id || kayit.tur || ''));
-    if (!sozlesme.tur) continue;
-    yeniHarita[sozlesme.tur] = sozlesme;
-    liste.push(sozlesme);
+    for (const kayit of fbSozlesmeler) {
+      const sozlesme = belgeyiSozlesmeyeDonustur(kayit, String(kayit.id || kayit.tur || ''));
+      if (!sozlesme.tur) continue;
+      yeniHarita[sozlesme.tur] = sozlesme;
+      liste.push(sozlesme);
+    }
+
+    bellektekiSozlesmeler = yeniHarita;
+    return sozlesmeleriSirala(liste);
+  } catch (hata) {
+    console.warn('Firestore sozlesmeler okuma uyarısı:', hata);
+    return Object.values(bellektekiSozlesmeler);
   }
-
-  bellektekiSozlesmeler = yeniHarita;
-  return sozlesmeleriSirala(liste);
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  FileCheck2,
   FileText,
   KeyRound,
   Lock,
@@ -180,8 +181,12 @@ export const KuryeGirisEkrani: React.FC = () => {
   };
 
   const zorunluSozlesmeler = dinamikSozlesmeler.filter((s) => s.zorunluMu !== false);
+  const onaylananSozlesmeSayisi = dinamikSozlesmeler.filter((s) =>
+    Boolean(onaylananSozlesmeler[s.tur])
+  ).length;
   const tumZorunluOnayliMi =
     !sozlesmelerYukleniyor &&
+    !sozlesmeHatasi &&
     zorunluSozlesmeler.every(
       (s) => Boolean(okunanSozlesmeler[s.tur]) && Boolean(onaylananSozlesmeler[s.tur])
     );
@@ -717,14 +722,14 @@ export const KuryeGirisEkrani: React.FC = () => {
               </div>
 
               {/* Dinamik Firestore Sözleşme Onayları + Oku Modalları */}
-              <div className="p-3.5 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-2.5">
+              <div className="p-4 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>Yasal Sözleşmeler (RFC 3161 + SHA-256 Zaman Damgalı)</span>
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300">
+                    <FileCheck2 className="w-4 h-4 shrink-0 text-amber-400" />
+                    <span>Yasal Sözleşme ve Onaylar</span>
                   </div>
-                  <span className="text-[10px] text-purple-300/75">
-                    {dinamikSozlesmeler.length} aktif belge
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#3A1447] border border-[#5C2370] text-[10px] font-bold text-purple-100 shrink-0">
+                    {onaylananSozlesmeSayisi} / {dinamikSozlesmeler.length} Onaylandı
                   </span>
                 </div>
 
@@ -738,17 +743,18 @@ export const KuryeGirisEkrani: React.FC = () => {
                       'Şu anda kurye başvurusu için tanımlı aktif sözleşme bulunmuyor.'}
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
-                    {dinamikSozlesmeler.map((sozlesme) => {
+                  <div className="divide-y divide-[#3E1646]/80">
+                    {dinamikSozlesmeler.map((sozlesme, index) => {
                       const okundu = Boolean(okunanSozlesmeler[sozlesme.tur]);
                       const onayli = Boolean(onaylananSozlesmeler[sozlesme.tur]);
                       return (
                         <div
                           key={sozlesme.tur}
-                          className="flex items-start justify-between gap-2 p-2 rounded-xl bg-[#180A1F]/80 border border-[#3E1646]"
+                          className={index === 0 ? 'pb-3' : 'py-3 last:pb-0'}
                         >
-                          <label className="flex items-start gap-2 cursor-pointer text-[11px] text-purple-100 leading-snug flex-1">
+                          <div className="flex items-start gap-2.5">
                             <input
+                              id={`sozlesme_onay_${sozlesme.tur}`}
                               type="checkbox"
                               checked={onayli}
                               onChange={(e) => {
@@ -761,42 +767,52 @@ export const KuryeGirisEkrani: React.FC = () => {
                                   [sozlesme.tur]: e.target.checked
                                 }));
                               }}
-                              className="accent-amber-500 w-4 h-4 mt-0.5 shrink-0"
+                              className="accent-amber-500 w-4 h-4 mt-0.5 rounded shrink-0 cursor-pointer"
                             />
-                            <span>
-                              <span className="font-semibold text-white">
-                                {sozlesme.baslik}
-                              </span>{' '}
-                              {sozlesme.zorunluMu !== false ? (
-                                <span className="text-amber-300 font-bold">(Zorunlu)</span>
-                              ) : (
-                                <span className="text-purple-300/70">(İsteğe Bağlı)</span>
-                              )}
-                              {!okundu && (
-                                <span className="block text-[10px] text-amber-300/85 mt-0.5">
-                                  Onaylamak için önce &ldquo;Oku&rdquo; butonundan metni açınız.
-                                </span>
-                              )}
-                            </span>
-                          </label>
+                            <div className="flex-1 min-w-0 leading-relaxed">
+                              <div className="text-xs text-purple-100">
+                                <button
+                                  type="button"
+                                  onClick={() => sozlesmeMetniniAc(sozlesme.tur)}
+                                  className="underline text-amber-300 hover:text-amber-200 font-bold text-left cursor-pointer"
+                                >
+                                  {sozlesme.baslik}
+                                </button>{' '}
+                                <span>metnini okudum, şartları kabul ediyorum.</span>{' '}
+                                {sozlesme.zorunluMu !== false ? (
+                                  <span className="text-amber-400 font-black">*</span>
+                                ) : (
+                                  <span className="text-purple-300/75 text-[10px]">(İsteğe Bağlı)</span>
+                                )}
+                              </div>
 
-                          <button
-                            type="button"
-                            onClick={() => sozlesmeMetniniAc(sozlesme.tur)}
-                            className={`px-2.5 py-1 rounded-lg font-bold text-[10px] border shrink-0 cursor-pointer transition-colors ${
-                              okundu
-                                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
-                                : 'bg-[#2A0E33] hover:bg-[#3A1447] text-amber-300 border-[#562163]'
-                            }`}
-                          >
-                            {okundu ? 'Okundu ✓' : 'Oku'}
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => sozlesmeMetniniAc(sozlesme.tur)}
+                                className={`mt-1 inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                                  okundu
+                                    ? 'text-emerald-300 hover:text-emerald-200'
+                                    : 'text-amber-400 hover:text-amber-300'
+                                }`}
+                              >
+                                <span>
+                                  {okundu ? 'Okundu • Tekrar okumak için tıklayın →' : 'Okumak için tıklayın →'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 )}
               </div>
+
+              {!sozlesmelerYukleniyor && zorunluSozlesmeler.length > 0 && !tumZorunluOnayliMi && (
+                <p className="text-center text-[11px] font-bold text-amber-300/95">
+                  Başvuru butonunun aktif olması için zorunlu sözleşmeleri ({zorunluSozlesmeler.length} adet) okuyup onaylayınız.
+                </p>
+              )}
 
               <button
                 type="submit"

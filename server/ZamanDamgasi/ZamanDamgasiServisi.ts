@@ -38,7 +38,9 @@ const TSA_SAGLAYICILARI = [
 
 // Ortam değişkeni tanımlı değilse süreç ömrü boyunca bellekte tutulan kriptografik anahtar
 const SUNUCU_MUHUR_ANAHTARI =
-  process.env.ZAMAN_DAMGASI_GIZLI_ANAHTAR || crypto.randomBytes(32).toString('hex');
+  process.env.ZAMAN_DAMGASI_GIZLI_ANAHTARI ||
+  process.env.ZAMAN_DAMGASI_GIZLI_ANAHTAR ||
+  crypto.randomBytes(32).toString('hex');
 
 function ipTemizle(hamIp: string | undefined | null): string {
   if (!hamIp) return '';

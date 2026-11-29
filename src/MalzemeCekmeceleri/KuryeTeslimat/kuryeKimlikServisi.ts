@@ -167,9 +167,13 @@ function yerelKuryeKaydet(kayit: any): void {
 
 async function tumKullanicilardanTelefonlaBul(standartTelefon: string): Promise<any | null> {
   if (canliFirebaseAktifMi()) {
-    const liste = await koleksiyonGetir<any>('kullanicilar');
-    const eslesen = (liste || []).find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
-    if (eslesen) return eslesen;
+    try {
+      const liste = await koleksiyonGetir<any>('kullanicilar');
+      const eslesen = (liste || []).find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
+      if (eslesen) return eslesen;
+    } catch (hata) {
+      console.warn('Firestore kullanicilar okuma uyarısı:', hata);
+    }
   }
   const yerel = yerelKuryeleriOku().find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
   return yerel || null;

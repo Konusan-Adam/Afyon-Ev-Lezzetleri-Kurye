@@ -1,9 +1,12 @@
 {
-  "projectId": "afyon-ev-lezzetleri-demo",
-  "apiKey": "AIzaSyDummyKeyForDemoMode1234567890",
-  "authDomain": "afyon-ev-lezzetleri-demo.firebaseapp.com",
-  "storageBucket": "afyon-ev-lezzetleri-demo.appspot.com",
-  "messagingSenderId": "1234567890",
-  "appId": "1:1234567890:web:abcdef123456",
-  "firestoreDatabaseId": "(default)"
+  "projectId": "tfy-smart-fishing-511521",
+  "appId": "1:264289870583:web:37fa5f8116d1f946dde9f2",
+  "apiKey": "AIzaSyDiyim-knoseypbgWphWupiCaHqw9VHi6g",
+  "authDomain": "tfy-smart-fishing-511521.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-kurye-36563ace-4938-4aff-bbed-1b61c1952578",
+  "storageBucket": "tfy-smart-fishing-511521.firebasestorage.app",
+  "messagingSenderId": "264289870583",
+  "measurementId": "",
+  "oAuthClientId": "264289870583-mgq2tp2ssc02jrkf1cjeq2r6tiag91pt.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }
