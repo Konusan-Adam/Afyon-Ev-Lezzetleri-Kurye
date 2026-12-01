@@ -10,6 +10,8 @@ import {
   subeSiparisiTeslimEt,
   subeSiparisStokIadeEtTransaction
 } from './SubeSiparisServisi';
+import { guvenliKoleksiyonDinle, guvenliKoleksiyonGetir } from './GuvenliFirestoreYardimcisi';
+import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
 function yetkiHatasiMi(hata: unknown): boolean {
   if (!hata) return false;
@@ -28,7 +30,8 @@ export const useKuryeSubeSiparisleri = (
 ) => {
   const [havuzSiparisleri, setHavuzSiparisleri] = useState<SubeSiparisi[]>([]);
   const [benimAktifSiparislerim, setBenimAktifSiparislerim] = useState<SubeSiparisi[]>([]);
-  const [teslimEdilenSubeSiparisleri, setTeslimEdilenSubeSiparisleri] = useState<SubeSiparisi[]>([]);
+  const [subeTeslimEdilenlerHam, setSubeTeslimEdilenlerHam] = useState<SubeSiparisi[]>([]);
+  const [tamamlananArsivSube, setTamamlananArsivSube] = useState<SubeSiparisi[]>([]);
   const [yukleniyor, setYukleniyor] = useState<boolean>(true);
 
   const bilinenHavuzIdleriRef = useRef<Set<string>>(new Set());
@@ -39,7 +42,14 @@ export const useKuryeSubeSiparisleri = (
     if (!canliFirebaseAktifMi()) {
       setHavuzSiparisleri([]);
       setBenimAktifSiparislerim([]);
-      setTeslimEdilenSubeSiparisleri([]);
+      setSubeTeslimEdilenlerHam([]);
+      setTamamlananArsivSube(
+        yerelTamamlananSiparisleriGetir().filter(
+          (s) =>
+            s?.kurye_id === kuryeId &&
+            (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
+        )
+      );
       setYukleniyor(false);
       return;
     }
@@ -128,7 +138,7 @@ export const useKuryeSubeSiparisleri = (
             id: d.id,
             ...d.data()
           })) as SubeSiparisi[];
-          setTeslimEdilenSubeSiparisleri(liste);
+          setSubeTeslimEdilenlerHam(liste);
         },
         (hata) => {
           if (yetkiHatasiMi(hata)) {
@@ -138,6 +148,20 @@ export const useKuryeSubeSiparisleri = (
         }
       );
     }
+
+    const tamamlananSubeFiltrele = (liste: any[]) =>
+      liste.filter(
+        (s) =>
+          s?.kurye_id === kuryeId &&
+          (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
+      ) as SubeSiparisi[];
+
+    guvenliKoleksiyonGetir<any>('tamamlanan_siparisler').then((liste) => {
+      setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
+    });
+    const tamamlananAboneligi = guvenliKoleksiyonDinle<any>('tamamlanan_siparisler', (liste) => {
+      setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
+    });
 
     // 3. İptal & Stok İadesi Senkronizasyonu: durum == 'iptal' ve stok_iade_edildi_mi != true
     const iptalSorgusu = query(subeSiparisKoleksiyonu, where('durum', '==', 'iptal'));
@@ -167,9 +191,26 @@ export const useKuryeSubeSiparisleri = (
       havuzAboneligi();
       aktifGorevAboneligi();
       teslimEdilenAboneligi();
+      tamamlananAboneligi();
       iptalAboneligi();
     };
   }, [kuryeId]);
+
+  const teslimEdilenSubeSiparisleri = useMemo(() => {
+    const harita = new Map<string, SubeSiparisi>();
+    for (const s of subeTeslimEdilenlerHam) {
+      const anahtar = s.siparis_kodu || s.id;
+      if (anahtar) harita.set(anahtar, s);
+    }
+    for (const s of tamamlananArsivSube) {
+      const anahtar = s.siparis_kodu || s.id;
+      if (anahtar) {
+        const onceki = harita.get(anahtar) || {};
+        harita.set(anahtar, { ...onceki, ...s, durum: 'teslim_edildi' });
+      }
+    }
+    return Array.from(harita.values());
+  }, [subeTeslimEdilenlerHam, tamamlananArsivSube]);
 
   const aktifSubeSiparisleri = useMemo(() => {
     const harita = new Map<string, SubeSiparisi>();

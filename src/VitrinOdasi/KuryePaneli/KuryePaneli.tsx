@@ -39,6 +39,8 @@ import {
   androidZilAyarla
 } from '@/src/MalzemeCekmeceleri/AndroidKopru/AndroidKopruServisi';
 import { useApkGuncelleme } from '@/src/MalzemeCekmeceleri/AndroidKopru/useApkGuncelleme';
+import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
+import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
 
 export const KuryePaneli: React.FC = () => {
   const { aktifKullanici, cikisYap } = kullaniciHafizasiKullan();
@@ -130,8 +132,25 @@ export const KuryePaneli: React.FC = () => {
     aktifPaketIdleri
   });
 
+  const { ayarlar: kuryeAyarlari } = useKuryeAyarlari();
+  const tabanKuryeUcreti = Number(kuryeAyarlari?.taban_ucret) || 35;
+
   const toplamAktifGorevSayisi = aktifPaketler.length + aktifSubeSiparisleri.length;
-  const tumTeslimEdilenler = [...teslimEdilenSubeSiparisleri, ...teslimEdilenler];
+  const tumTeslimEdilenler = React.useMemo(() => {
+    const harita = new Map<string, any>();
+    for (const s of [...teslimEdilenSubeSiparisleri, ...teslimEdilenler]) {
+      const anahtar = s?.siparis_kodu || s?.siparisKodu || s?.id;
+      if (anahtar) {
+        const onceki = harita.get(anahtar) || {};
+        harita.set(anahtar, { ...onceki, ...s });
+      }
+    }
+    return Array.from(harita.values()).sort((a, b) =>
+      String(b?.teslim_tarihi || b?.tamamlanma_tarihi || b?.teslimTarihi || b?.id || '').localeCompare(
+        String(a?.teslim_tarihi || a?.tamamlanma_tarihi || a?.teslimTarihi || a?.id || '')
+      )
+    );
+  }, [teslimEdilenSubeSiparisleri, teslimEdilenler]);
 
   const mesajGoster = (mesaj: string) => {
     setBilgiMesaji(mesaj);
@@ -513,23 +532,30 @@ export const KuryePaneli: React.FC = () => {
                 </p>
               </div>
             ) : (
-              tumTeslimEdilenler.map((teslimat: any) => (
-                <div
-                  key={teslimat.id}
-                  className="p-4 rounded-2xl bg-[#180A1F] border border-[#3E1646] hover:border-purple-700/70 transition-all flex justify-between items-center text-xs shadow-sm"
-                >
-                  <div className="min-w-0">
-                    <span className="font-bold text-white block truncate">
-                      {teslimat.sube_adi ? `🏪 ${teslimat.sube_adi} • ` : ''}
-                      #{teslimat.siparis_kodu || teslimat.siparisKodu || teslimat.id} — {teslimat.musteri_adi || teslimat.musteriAdi || 'Müşteri'}
+              tumTeslimEdilenler.map((teslimat: any) => {
+                const kuryePayi = teslimatKuryePayiniGetir(teslimat, tabanKuryeUcreti);
+                const urunTutari = Number(teslimat.urun_tutari ?? 0);
+                return (
+                  <div
+                    key={teslimat.id || teslimat.siparis_kodu}
+                    className="p-4 rounded-2xl bg-[#180A1F] border border-[#3E1646] hover:border-purple-700/70 transition-all flex justify-between items-center text-xs shadow-sm"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-white block truncate">
+                        {teslimat.sube_adi ? `🏪 ${teslimat.sube_adi} • ` : ''}
+                        #{teslimat.siparis_kodu || teslimat.siparisKodu || teslimat.id} — {teslimat.musteri_adi || teslimat.musteriAdi || 'Müşteri'}
+                      </span>
+                      <p className="text-[11px] text-purple-200/75 mt-1 truncate">
+                        {teslimat.teslimat_adresi_metni || teslimat.teslimatAdresiMetni || teslimat.adres || 'Afyonkarahisar'} • Teslim Edildi
+                        {urunTutari > 0 ? ` • Ürün: ${urunTutari.toLocaleString('tr-TR')} ₺` : ''}
+                      </p>
+                    </div>
+                    <span className="text-emerald-400 font-black font-mono text-sm shrink-0 pl-3">
+                      +{kuryePayi.toLocaleString('tr-TR')} ₺
                     </span>
-                    <p className="text-[11px] text-purple-200/75 mt-1 truncate">
-                      {teslimat.teslimat_adresi_metni || teslimat.teslimatAdresiMetni || teslimat.adres || 'Afyonkarahisar'} • Teslim Edildi
-                    </p>
                   </div>
-                  <span className="text-emerald-400 font-black font-mono text-sm shrink-0 pl-3">+45 ₺</span>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

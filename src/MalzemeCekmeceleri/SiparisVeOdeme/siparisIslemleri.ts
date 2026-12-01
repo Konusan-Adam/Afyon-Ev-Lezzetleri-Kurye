@@ -30,11 +30,31 @@ export async function veritabaninaSiparisOlustur(
 ): Promise<TestSiparis | null> {
   const kuponIndirimi = Number(girdi.kuponIndirimTutari) || 0;
   
-  // Komisyon Hesaplama
-  let komisyonDetaylari = { komisyonTutari: 0, platformBedeli: 0, netHakedis: girdi.toplamTutar };
+  // Komisyon Hesaplama (Yalnızca teslimat ücreti hariç ürün tutarı üzerinden)
+  const baslangicUrunTutari = Math.max(
+    0,
+    Math.round((Number(girdi.toplamTutar) - Number(girdi.teslimatUcreti || 0)) * 100) / 100
+  );
+  let komisyonDetaylari = {
+    urunTutari: baslangicUrunTutari,
+    teslimatUcreti: Number(girdi.teslimatUcreti) || 0,
+    komisyonOrani: 0,
+    komisyonTutari: 0,
+    platformBedeli: 0,
+    netHakedis: baslangicUrunTutari
+  };
   if (canliFirebaseAktifMi()) {
-    const komisyonAyarlari = await koleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari');
-    komisyonDetaylari = komisyonHesapla(girdi.toplamTutar, komisyonAyarlari, girdi.mutfakId);
+    try {
+      const komisyonAyarlari = await koleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari');
+      komisyonDetaylari = komisyonHesapla(
+        girdi.toplamTutar,
+        komisyonAyarlari,
+        girdi.mutfakId,
+        girdi.teslimatUcreti
+      );
+    } catch (err) {
+      console.warn('Komisyon ayarları okunamadı, varsayılan ürün tutarı kullanılıyor:', err);
+    }
   }
 
   // 🛡️ Güvenlik Zırhı: Fiyat Manipülasyon Kontrolü (Kupon İndirimi Dahil)
@@ -48,6 +68,10 @@ export async function veritabaninaSiparisOlustur(
   const siparisId = 'sip_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
   // 🔐 Kalıcı 4 Haneli Güvenlik PIN Kodu (Müşteri & Kurye Doğrulama Kilidi)
   const pinKodu = String(Math.floor(1000 + Math.random() * 9000));
+  const kesinUrunTutari = Math.max(
+    0,
+    Math.round((dogrulama.hesaplananToplam - Number(girdi.teslimatUcreti || 0)) * 100) / 100
+  );
 
   const yeniSiparisKaydi: TestSiparis = {
     id: siparisId,
@@ -68,9 +92,13 @@ export async function veritabaninaSiparisOlustur(
     toplam_tutar: dogrulama.hesaplananToplam,
     tutar: dogrulama.hesaplananToplam,
     toplamTutar: dogrulama.hesaplananToplam,
+    urun_tutari: kesinUrunTutari,
     teslimat_ucreti: girdi.teslimatUcreti,
+    kurye_payi: Number(girdi.teslimatUcreti) || 0,
+    kurye_ucreti: Number(girdi.teslimatUcreti) || 0,
     kupon_kodu: girdi.kuponKodu || '',
     kupon_indirimi: kuponIndirimi,
+    komisyon_orani: komisyonDetaylari.komisyonOrani,
     komisyon_tutari: komisyonDetaylari.komisyonTutari,
     platform_bedeli: komisyonDetaylari.platformBedeli,
     net_hakedis: komisyonDetaylari.netHakedis,

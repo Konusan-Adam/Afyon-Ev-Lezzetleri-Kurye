@@ -3,6 +3,7 @@ import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServ
 import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
+import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
 
 export async function kuryePaketiUzerineAl(
   siparisId: string,
@@ -298,13 +299,37 @@ export async function kuryePinDogrulaVeTeslimEt(
       return { basarili: false, mesaj: 'Hatalı PIN kodu! Lütfen müşterinin ekranındaki 4 haneli PIN kodunu kontrol ediniz.' };
     }
 
+    const oncekiDurum = String(siparis.durum || siparis.asama || '');
+    const dogrulamaYontemi: 'pin' | 'qr' =
+      dogrulamaYontemiParam || (qrGecerli && !pinGecerli ? 'qr' : 'pin');
+
+    const { ayrilmis } = await tamamlananSiparisVeHakedisKaydet({
+      siparis,
+      kaynakKoleksiyon: 'siparisler',
+      dogrulamaYontemi,
+      oncekiDurum,
+      kuryeId: String(siparis.kurye_id || ''),
+      kuryeAdi: String(siparis.kurye_adi || ''),
+      kuryeTelefon: String(siparis.kurye_telefon || '')
+    });
+
     const guncelVeri = {
       asama: 'teslim_edildi',
       durum: 'teslim_edildi',
       durum_aciklamasi: 'Sipariş başarıyla teslim edildi. Afiyet olsun!',
       durumAciklamasi: 'Sipariş başarıyla teslim edildi. Afiyet olsun!',
       teslimTarihi: new Date().toISOString(),
-      sonGuncelleme: new Date().toLocaleTimeString('tr-TR')
+      teslim_tarihi: new Date().toISOString(),
+      sonGuncelleme: new Date().toLocaleTimeString('tr-TR'),
+      toplam_tutar: ayrilmis.toplamTutar,
+      urun_tutari: ayrilmis.urunTutari,
+      teslimat_ucreti: ayrilmis.teslimatUcreti,
+      kurye_payi: ayrilmis.kuryePayi,
+      kurye_ucreti: ayrilmis.kuryePayi,
+      komisyon_orani: ayrilmis.komisyonOrani,
+      komisyon_tutari: ayrilmis.komisyonTutari,
+      platform_bedeli: ayrilmis.platformBedeli,
+      net_hakedis: ayrilmis.netHakedis
     };
 
     if (eslesenler.length > 0) {
@@ -318,19 +343,29 @@ export async function kuryePinDogrulaVeTeslimEt(
       await belgeKaydet('siparisler', siparisKodu, guncelVeri);
     }
 
-    yerelSiparisDurumGuncelle(siparis.id || siparisKodu, 'teslim_edildi', guncelVeri.durum_aciklamasi);
+    yerelSiparisDurumGuncelle(
+      siparis.id || siparisKodu,
+      'teslim_edildi',
+      guncelVeri.durum_aciklamasi,
+      guncelVeri
+    );
     if (siparis.siparis_kodu) {
-      yerelSiparisDurumGuncelle(siparis.siparis_kodu, 'teslim_edildi', guncelVeri.durum_aciklamasi);
+      yerelSiparisDurumGuncelle(
+        siparis.siparis_kodu,
+        'teslim_edildi',
+        guncelVeri.durum_aciklamasi,
+        guncelVeri
+      );
     }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('afyon_siparis_durum_degisti', {
-          detail: { 
-            siparisKimligi: siparis.id || siparisKodu, 
-            siparisKodu: siparis.siparis_kodu || siparisKodu, 
-            durum: 'teslim_edildi', 
-            asama: 'teslim_edildi' 
+          detail: {
+            siparisKimligi: siparis.id || siparisKodu,
+            siparisKodu: siparis.siparis_kodu || siparisKodu,
+            durum: 'teslim_edildi',
+            asama: 'teslim_edildi'
           }
         })
       );
@@ -345,21 +380,6 @@ export async function kuryePinDogrulaVeTeslimEt(
 
     kuryeTeslimZiliCal(siparis.siparis_kodu || siparisKodu);
 
-    if (siparis.kurye_id) {
-      const tumKullanicilar = await koleksiyonGetir<any>('kullanicilar');
-      const kurye = tumKullanicilar.find((k: any) => k.id === siparis.kurye_id || k.kimlik === siparis.kurye_id);
-      if (kurye) {
-        await belgeKaydet('kullanicilar', kurye.id || kurye.kimlik, {
-          ...kurye,
-          bakiye: (kurye.bakiye || 0) + 35,
-          toplam_teslimat: (kurye.toplam_teslimat || 0) + 1
-        });
-      }
-    }
-
-    const dogrulamaYontemi: 'pin' | 'qr' =
-      dogrulamaYontemiParam || (qrGecerli && !pinGecerli ? 'qr' : 'pin');
-    const tutar = Number(siparis.toplam_tutar ?? siparis.tutar ?? siparis.toplamTutar ?? 0);
     const damgaSiparisKodu = String(siparis.siparis_kodu || siparis.siparisKodu || siparis.id || siparisKodu);
 
     hukukiDelilDamgala({
@@ -374,14 +394,22 @@ export async function kuryePinDogrulaVeTeslimEt(
       ekDetay: {
         dogrulamaYontemi,
         kuryeId: String(siparis.kurye_id || ''),
-        tutar,
+        tutar: ayrilmis.toplamTutar,
+        urunTutari: ayrilmis.urunTutari,
+        teslimatUcreti: ayrilmis.teslimatUcreti,
+        kuryePayi: ayrilmis.kuryePayi,
+        komisyonTutari: ayrilmis.komisyonTutari,
+        netHakedis: ayrilmis.netHakedis,
         kaynak: 'siparisler'
       }
     }).catch((err) => {
       console.warn('Teslimat PIN/QR hukuki damga uyarısı:', err);
     });
 
-    return { basarili: true, mesaj: 'Teslimat başarıyla tamamlandı! Priminiz hesabınıza eklendi.' };
+    return {
+      basarili: true,
+      mesaj: `Teslimat başarıyla tamamlandı! ${ayrilmis.kuryePayi.toLocaleString('tr-TR')} ₺ kurye hakedişiniz hesabınıza eklendi.`
+    };
   } catch (hata: any) {
     return { basarili: false, mesaj: hata?.message || 'Teslimat onaylanırken hata oluştu.' };
   }

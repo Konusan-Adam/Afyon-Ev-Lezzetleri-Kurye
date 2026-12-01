@@ -1,8 +1,9 @@
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, updateDoc } from 'firebase/firestore';
 import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
+import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
 
 export interface SubeSiparisUrunu {
   urun_id?: string;
@@ -28,6 +29,14 @@ export interface SubeSiparisi {
   musteri_telefon?: string;
   musteri_konum?: { enlem: number; boylam: number };
   toplam_tutar?: number;
+  urun_tutari?: number;
+  teslimat_ucreti?: number;
+  kurye_payi?: number;
+  kurye_ucreti?: number;
+  komisyon_orani?: number;
+  komisyon_tutari?: number;
+  platform_bedeli?: number;
+  net_hakedis?: number;
   siparis_notu?: string;
   kurye_id?: string | null;
   kurye_adi?: string | null;
@@ -35,6 +44,7 @@ export interface SubeSiparisi {
   stok_iade_edildi_mi?: boolean;
   urunler?: SubeSiparisUrunu[];
   olusturulma_tarihi?: any;
+  teslim_tarihi?: string;
 }
 
 function yetkiHatasiMi(hata: unknown): boolean {
@@ -256,11 +266,44 @@ export async function subeSiparisiTeslimEt(
   const siparisYolu = `sube_siparisleri/${siparisId}`;
   try {
     const siparisRef = doc(db, 'sube_siparisleri', siparisId);
-    await updateDoc(siparisRef, {
-      durum: 'teslim_edildi'
+    const mevcutSnap = await getDoc(siparisRef);
+    const mevcutVeri: Record<string, any> = mevcutSnap.exists()
+      ? { id: mevcutSnap.id, ...mevcutSnap.data() }
+      : {
+          id: siparisId,
+          siparis_kodu: ekBilgi?.siparisKodu || siparisId,
+          toplam_tutar: Number(ekBilgi?.tutar ?? 0),
+          kurye_id: ekBilgi?.kuryeId || '',
+          kurye_adi: ekBilgi?.kuryeAdi || '',
+          kurye_telefon: ekBilgi?.kuryeTelefon || ''
+        };
+
+    const oncekiDurum = String(mevcutVeri.durum || '');
+    const { ayrilmis } = await tamamlananSiparisVeHakedisKaydet({
+      siparis: mevcutVeri,
+      kaynakKoleksiyon: 'sube_siparisleri',
+      dogrulamaYontemi: 'pin',
+      oncekiDurum,
+      kuryeId: ekBilgi?.kuryeId || mevcutVeri.kurye_id || '',
+      kuryeAdi: ekBilgi?.kuryeAdi || mevcutVeri.kurye_adi || '',
+      kuryeTelefon: ekBilgi?.kuryeTelefon || mevcutVeri.kurye_telefon || ''
     });
 
-    const siparisKodu = String(ekBilgi?.siparisKodu || siparisId);
+    await updateDoc(siparisRef, {
+      durum: 'teslim_edildi',
+      teslim_tarihi: new Date().toISOString(),
+      toplam_tutar: ayrilmis.toplamTutar,
+      urun_tutari: ayrilmis.urunTutari,
+      teslimat_ucreti: ayrilmis.teslimatUcreti,
+      kurye_payi: ayrilmis.kuryePayi,
+      kurye_ucreti: ayrilmis.kuryePayi,
+      komisyon_orani: ayrilmis.komisyonOrani,
+      komisyon_tutari: ayrilmis.komisyonTutari,
+      platform_bedeli: ayrilmis.platformBedeli,
+      net_hakedis: ayrilmis.netHakedis
+    });
+
+    const siparisKodu = String(ekBilgi?.siparisKodu || mevcutVeri.siparis_kodu || siparisId);
     patronBildirimiEkle(
       'siparis_durumu',
       'Şube Siparişi Teslim Edildi 🎉',
@@ -280,14 +323,22 @@ export async function subeSiparisiTeslimEt(
       ekDetay: {
         dogrulamaYontemi: 'pin',
         kuryeId: ekBilgi?.kuryeId || '',
-        tutar: Number(ekBilgi?.tutar ?? 0),
+        tutar: ayrilmis.toplamTutar,
+        urunTutari: ayrilmis.urunTutari,
+        teslimatUcreti: ayrilmis.teslimatUcreti,
+        kuryePayi: ayrilmis.kuryePayi,
+        komisyonTutari: ayrilmis.komisyonTutari,
+        netHakedis: ayrilmis.netHakedis,
         kaynak: 'sube_siparisleri'
       }
     }).catch((err) => {
       console.warn('Şube teslimat hukuki damga uyarısı:', err);
     });
 
-    return { basarili: true, mesaj: 'Şube siparişi müşteriye başarıyla teslim edildi!' };
+    return {
+      basarili: true,
+      mesaj: `Şube siparişi teslim edildi! ${ayrilmis.kuryePayi.toLocaleString('tr-TR')} ₺ kurye hakedişiniz hesabınıza eklendi.`
+    };
   } catch (hata: any) {
     if (yetkiHatasiMi(hata)) {
       firestoreHatasiniYonet(hata, IslemTipi.UPDATE, siparisYolu);

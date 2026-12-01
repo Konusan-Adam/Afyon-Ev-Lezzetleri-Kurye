@@ -14,6 +14,9 @@ import {
   Award
 } from 'lucide-react';
 import { useCanliHakedisTalepleri } from '@/src/MalzemeCekmeceleri/useCanliHakedisTalepleri';
+import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
+import { useKuryeHakedisHareketleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeHakedisHareketleri';
+import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
@@ -31,12 +34,16 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   teslimEdilenler = []
 }) => {
   const { talepler, yeniTalepOlustur } = useCanliHakedisTalepleri();
+  const { ayarlar: kuryeAyarlari } = useKuryeAyarlari();
+  const { kuryeHareketleri, canliKullaniciVerisi } = useKuryeHakedisHareketleri(kuryeId);
+
+  const guncelKullanici = canliKullaniciVerisi || aktifKullanici;
 
   // IBAN Bilgileri (Kuryenin kendi profili veya boş)
-  const [hesapSahibi, setHesapSahibi] = useState(aktifKullanici?.ad_soyad || kuryeAdi || '');
-  const [bankaAdi, setBankaAdi] = useState(aktifKullanici?.banka_adi || 'Ziraat Bankası');
-  const [iban, setIban] = useState(aktifKullanici?.iban || '');
-  const [ibanDuzenlemeModu, setIbanDuzenlemeModu] = useState(!aktifKullanici?.iban);
+  const [hesapSahibi, setHesapSahibi] = useState(guncelKullanici?.ad_soyad || kuryeAdi || '');
+  const [bankaAdi, setBankaAdi] = useState(guncelKullanici?.banka_adi || 'Ziraat Bankası');
+  const [iban, setIban] = useState(guncelKullanici?.iban || '');
+  const [ibanDuzenlemeModu, setIbanDuzenlemeModu] = useState(!guncelKullanici?.iban);
 
   // Çekim Talebi Formu
   const [cekimTutari, setCekimTutari] = useState<number | ''>('');
@@ -44,18 +51,66 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   const [hataMesaji, setHataMesaji] = useState('');
   const [, setGuncellemeSayaci] = useState(0);
 
-  // Paket Başı Prim: 45 ₺
-  const paketBasiUcret = 45;
-  const tamamlananTeslimatSayisi = (teslimEdilenler && teslimEdilenler.length > 0)
-    ? teslimEdilenler.length
-    : (aktifKullanici?.tamamlanan_siparis || aktifKullanici?.toplam_teslimat || 0);
+  const tabanKuryeUcreti = Number(kuryeAyarlari?.taban_ucret) || 35;
 
-  const bugunKazanc = tamamlananTeslimatSayisi * paketBasiUcret;
+  const { teslimatKazanciToplami, tamamlananTeslimatSayisi } = React.useMemo(() => {
+    const hareketMap = new Map<string, number>();
+    for (const h of kuryeHareketleri) {
+      const pay = Number(h.kurye_payi ?? h.kurye_ucreti ?? h.tutar ?? 0);
+      const sipId = String(h.siparis_id || '');
+      const sipKod = String(h.siparis_kodu || '');
+      if (sipId) hareketMap.set(sipId, pay);
+      if (sipKod) hareketMap.set(sipKod, pay);
+    }
 
-  // Gerçek Hak Edilen Kazanç: Kullanıcı bakiyesi tanımlıysa veya teslimat adedi üzerinden
-  const toplamHakEdilen = typeof aktifKullanici?.bakiye === 'number' && aktifKullanici.bakiye > 0
-    ? aktifKullanici.bakiye
-    : bugunKazanc;
+    const islenenKodlar = new Set<string>();
+    let toplam = 0;
+
+    for (const teslimat of teslimEdilenler || []) {
+      const id = String(teslimat?.id || '');
+      const kod = String(teslimat?.siparis_kodu || teslimat?.siparisKodu || id);
+      if (!kod) continue;
+      islenenKodlar.add(kod);
+      if (id) islenenKodlar.add(id);
+
+      const hareketPayi = hareketMap.get(kod) ?? (id ? hareketMap.get(id) : undefined);
+      const pay =
+        hareketPayi !== undefined
+          ? hareketPayi
+          : teslimatKuryePayiniGetir(teslimat, tabanKuryeUcreti);
+      toplam += pay;
+    }
+
+    let ekstraAdet = 0;
+    for (const h of kuryeHareketleri) {
+      const sipId = String(h.siparis_id || '');
+      const sipKod = String(h.siparis_kodu || sipId);
+      if (sipKod && islenenKodlar.has(sipKod)) continue;
+      if (sipId && islenenKodlar.has(sipId)) continue;
+      if (sipKod) islenenKodlar.add(sipKod);
+      if (sipId) islenenKodlar.add(sipId);
+      ekstraAdet += 1;
+      toplam += Number(h.kurye_payi ?? h.kurye_ucreti ?? h.tutar ?? 0);
+    }
+
+    const hesaplananAdet = (teslimEdilenler?.length || 0) + ekstraAdet;
+    const kullaniciAdet = Number(
+      guncelKullanici?.tamamlanan_siparis || guncelKullanici?.toplam_teslimat || 0
+    );
+    const sonAdet = Math.max(hesaplananAdet, kullaniciAdet);
+    const sonToplam =
+      hesaplananAdet > 0
+        ? Math.round(toplam * 100) / 100
+        : Math.round(kullaniciAdet * tabanKuryeUcreti * 100) / 100;
+
+    return {
+      teslimatKazanciToplami: sonToplam,
+      tamamlananTeslimatSayisi: sonAdet
+    };
+  }, [teslimEdilenler, kuryeHareketleri, tabanKuryeUcreti, guncelKullanici]);
+
+  const canliBakiye = typeof guncelKullanici?.bakiye === 'number' ? guncelKullanici.bakiye : 0;
+  const toplamHakEdilen = Math.max(canliBakiye, teslimatKazanciToplami);
 
   // Canlı Kurye Çekim Talepleri
   const kuryeTalepleri = talepler.filter(
@@ -163,10 +218,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
             </div>
           </div>
           <div className="text-2xl font-black text-white mt-2 font-mono">
-            {bugunKazanc.toLocaleString('tr-TR')} ₺
+            {teslimatKazanciToplami.toLocaleString('tr-TR')} ₺
           </div>
           <p className="text-[10px] text-purple-200/70 mt-1">
-            {tamamlananTeslimatSayisi} Paket Teslim Edildi (45 ₺ / Paket)
+            {tamamlananTeslimatSayisi} Paket Teslim Edildi (Taban: {tabanKuryeUcreti.toLocaleString('tr-TR')} ₺ • Teslimat Ücreti Bazlı)
           </p>
         </div>
 
@@ -356,24 +411,66 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
         </div>
 
         {/* Sağ Kolon: Hakediş & Çekim Geçmişi (7 Kolon) */}
-        <div className="lg:col-span-7">
-          <div className="p-4 rounded-2xl bg-[#1D0A20] border border-[#3E1646] h-full flex flex-col">
+        <div className="lg:col-span-7 space-y-4">
+          <div className="p-4 rounded-2xl bg-[#1D0A20] border border-[#3E1646] flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Bike className="w-4 h-4 text-emerald-400" />
+                <h4 className="font-sans text-xs font-bold text-white">Teslimat Hakediş Hareketleri</h4>
+              </div>
+              <span className="text-[10px] text-purple-200/75">{kuryeHareketleri.length} Hareket</span>
+            </div>
+
+            {kuryeHareketleri.length === 0 ? (
+              <p className="text-[11px] text-purple-200/70 py-3 text-center">
+                Henüz kayıtlı teslimat hakediş hareketi bulunmuyor.
+              </p>
+            ) : (
+              <div className="space-y-2 overflow-y-auto max-h-[210px] pr-1">
+                {kuryeHareketleri.map((hareket) => {
+                  const pay = Number(hareket.kurye_payi ?? hareket.kurye_ucreti ?? hareket.tutar ?? 0);
+                  const urunTutari = Number(hareket.urun_tutari ?? 0);
+                  return (
+                    <div
+                      key={hareket.id}
+                      className="p-2.5 rounded-xl bg-[#140616] border border-purple-900/60 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-white block truncate">
+                          #{hareket.siparis_kodu || hareket.siparis_id || hareket.id}
+                        </span>
+                        <span className="text-[10px] text-purple-200/75 block truncate">
+                          {hareket.aciklama || 'Teslimat kurye payı'}
+                          {urunTutari > 0 ? ` • Ürün Tutarı: ${urunTutari.toLocaleString('tr-TR')} ₺` : ''}
+                        </span>
+                      </div>
+                      <span className="text-emerald-400 font-extrabold font-mono shrink-0">
+                        +{pay.toLocaleString('tr-TR')} ₺
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#1D0A20] border border-[#3E1646] flex flex-col">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Building className="w-4 h-4 text-purple-300" />
-                <h4 className="font-sans text-xs font-bold text-white">Hakediş & Çekim Hareketleri</h4>
+                <h4 className="font-sans text-xs font-bold text-white">Banka Çekim Talepleri</h4>
               </div>
               <span className="text-[10px] text-purple-200/75">{kuryeTalepleri.length} Talep Kayıtlı</span>
             </div>
 
             {kuryeTalepleri.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-purple-200/75">
-                <Wallet className="w-10 h-10 text-purple-700 mb-2" />
+              <div className="flex flex-col items-center justify-center text-center p-6 text-purple-200/75">
+                <Wallet className="w-9 h-9 text-purple-700 mb-2" />
                 <p className="font-sans text-xs font-bold text-white">Henüz çekim talebi oluşturmadınız.</p>
                 <p className="text-[11px] mt-0.5 text-purple-200/70">Bakiyeniz 300 ₺&apos;ye ulaştığında banka hesabınıza çekim yapabilirsiniz.</p>
               </div>
             ) : (
-              <div className="space-y-2.5 overflow-y-auto max-h-[380px] pr-1">
+              <div className="space-y-2.5 overflow-y-auto max-h-[260px] pr-1">
                 {kuryeTalepleri.map((talep) => (
                   <div
                     key={talep.id}

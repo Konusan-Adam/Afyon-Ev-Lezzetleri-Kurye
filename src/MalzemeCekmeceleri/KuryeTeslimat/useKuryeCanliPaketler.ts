@@ -4,6 +4,8 @@ import { koleksiyonuCanliDinle, koleksiyonGetir } from '@/src/veritabani/Firebas
 import { yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { siparisIptalEt } from '@/src/MalzemeCekmeceleri/MutfakYonetimi/siparisIptalIslemleri';
 import { kuryePaketiUzerineAl, kuryePaketiTeslimAldi, kuryePinDogrulaVeTeslimEt, kuryeZamanAsimiKontrolEt } from './KuryePinServisi';
+import { guvenliKoleksiyonDinle, guvenliKoleksiyonGetir } from './GuvenliFirestoreYardimcisi';
+import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
 export const useKuryeCanliPaketler = (
   kuryeId: string,
@@ -19,23 +21,51 @@ export const useKuryeCanliPaketler = (
 
     const harita = new Map<string, any>();
 
-    // 1. Önce yerel hafızadaki siparişleri yükle
+    // 1. Önce yerel hafızadaki aktif ve tamamlanan siparişleri yükle
     const yerelListe = yerelSiparisleriGetir();
     yerelListe.forEach((s) => {
       const kod = s.siparis_kodu || s.siparisKodu || s.id;
       if (kod) harita.set(kod, s);
     });
 
-    // 2. Canlı Firebase aktifse verileri üstüne merge et
+    const yerelTamamlanan = yerelTamamlananSiparisleriGetir();
+    yerelTamamlanan.forEach((s) => {
+      if (s?.kaynak_koleksiyon === 'sube_siparisleri' || s?.sube_id) return;
+      const kod = s.siparis_kodu || s.siparisKodu || s.id;
+      if (kod) {
+        const onceki = harita.get(kod) || {};
+        harita.set(kod, { ...onceki, ...s, durum: 'teslim_edildi', asama: 'teslim_edildi' });
+      }
+    });
+
+    // 2. Canlı Firebase aktifse `siparisler` ve `tamamlanan_siparisler` verilerini birleştir
     if (canliFirebaseAktifMi()) {
       try {
-        const tum = await koleksiyonGetir<any>('siparisler');
+        const [tum, tamamlananlar] = await Promise.all([
+          koleksiyonGetir<any>('siparisler'),
+          guvenliKoleksiyonGetir<any>('tamamlanan_siparisler')
+        ]);
         if (tum && Array.isArray(tum)) {
           tum.forEach((fbSip) => {
             const kod = fbSip.siparis_kodu || fbSip.siparisKodu || fbSip.id;
             if (kod) {
               const onceki = harita.get(kod) || {};
               harita.set(kod, { ...onceki, ...fbSip });
+            }
+          });
+        }
+        if (tamamlananlar && Array.isArray(tamamlananlar)) {
+          tamamlananlar.forEach((tSip) => {
+            if (tSip?.kaynak_koleksiyon === 'sube_siparisleri' || tSip?.sube_id) return;
+            const kod = tSip.siparis_kodu || tSip.siparisKodu || tSip.id;
+            if (kod) {
+              const onceki = harita.get(kod) || {};
+              harita.set(kod, {
+                ...onceki,
+                ...tSip,
+                durum: 'teslim_edildi',
+                asama: 'teslim_edildi'
+              });
             }
           });
         }
@@ -57,8 +87,12 @@ export const useKuryeCanliPaketler = (
     }, 30000);
 
     let abonelikBitir = () => {};
+    let tamamlananAbonelikBitir = () => {};
     if (canliFirebaseAktifMi()) {
       abonelikBitir = koleksiyonuCanliDinle<any>('siparisler', () => {
+        yenile();
+      });
+      tamamlananAbonelikBitir = guvenliKoleksiyonDinle<any>('tamamlanan_siparisler', () => {
         yenile();
       });
     }
@@ -69,12 +103,15 @@ export const useKuryeCanliPaketler = (
 
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
     window.addEventListener('afyon_siparis_eklendi', durumDinle);
+    window.addEventListener('afyon_hakedis_guncellendi', durumDinle);
 
     return () => {
       clearInterval(zamanAsimiInterval);
       abonelikBitir();
+      tamamlananAbonelikBitir();
       window.removeEventListener('afyon_siparis_durum_degisti', durumDinle);
       window.removeEventListener('afyon_siparis_eklendi', durumDinle);
+      window.removeEventListener('afyon_hakedis_guncellendi', durumDinle);
     };
   }, [yenile]);
 
