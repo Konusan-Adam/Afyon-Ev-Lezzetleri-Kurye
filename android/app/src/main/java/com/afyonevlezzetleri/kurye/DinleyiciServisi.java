@@ -49,7 +49,7 @@ public class DinleyiciServisi extends Service {
     public static final String EKSTRA_SURE_SN = "sure_sn";
 
     private static final String ORTAK_PROJE_ID = "tfy-smart-fishing-511521";
-    private static final String ORTAK_VERITABANI_ID = "ai-studio-afyonevlezzetler-373e291d-b34e-4126-ac5e-613533550d71";
+    private static final String ORTAK_VERITABANI_ID = "ai-studio-kurye-36563ace-4938-4aff-bbed-1b61c1952578";
 
     private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
     private static final String ALARM_KANAL_ID = "afyon_kurye_siparis_alarmi";

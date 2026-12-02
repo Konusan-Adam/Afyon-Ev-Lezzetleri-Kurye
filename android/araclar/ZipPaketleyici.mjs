@@ -31,11 +31,16 @@ export function zipArsiviOlustur(dosyalar) {
     const yontem = sikistirmasiz ? 0 : 8;
 
     let ekstraUzunluk = 0;
+    let ekstraVeri = null;
     if (sikistirmasiz) {
       const veriOfseti = ofset + 30 + adTampon.length;
       const kalan = veriOfseti % 4;
       if (kalan !== 0) {
-        ekstraUzunluk = 4 - kalan;
+        const hizalaPay = 4 - kalan;
+        ekstraUzunluk = hizalaPay + 4;
+        ekstraVeri = Buffer.alloc(ekstraUzunluk);
+        ekstraVeri.writeUInt16LE(0xd935, 0);
+        ekstraVeri.writeUInt16LE(hizalaPay, 2);
       }
     }
 
@@ -52,6 +57,9 @@ export function zipArsiviOlustur(dosyalar) {
     yerelBaslik.writeUInt16LE(adTampon.length, 26);
     yerelBaslik.writeUInt16LE(ekstraUzunluk, 28);
     adTampon.copy(yerelBaslik, 30);
+    if (ekstraVeri) {
+      ekstraVeri.copy(yerelBaslik, 30 + adTampon.length);
+    }
 
     yerelParcalar.push(yerelBaslik, sikistirilmis);
 

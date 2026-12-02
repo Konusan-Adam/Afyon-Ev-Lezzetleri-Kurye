@@ -1,0 +1,65 @@
+name: Android APK Otomatik Derleyici
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: Node.js Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Java 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Android SDK 34 Kur
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0"
+
+      - name: Bağımlılıkları Yükle
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: APK Derle ve İmzala
+        env:
+          VITE_GITHUB_RELEASES_REPO: ${{ github.repository }}
+          APK_SURUM_ETIKETI: ${{ github.event.release.tag_name || '' }}
+        run: node android/build-apk.mjs
+
+      - name: Release Dosyalarını Ekle
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            android/cikti/afyon-kurye.apk
+            android/cikti/apk-meta.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Manuel Derleme Çıktısını Yükle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: afyon-kurye-apk
+          path: |
+            android/cikti/afyon-kurye.apk
+            android/cikti/apk-meta.json

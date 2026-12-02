@@ -338,6 +338,7 @@ export function dexOlustur({
   const M_RING_PLAY = metotEkle(T_RING, 'play', 'V', []);
 
   const M_INTENT_ACT_URI = metotEkle(T_INTENT, '<init>', 'V', [T_STR, T_URI]);
+  const M_INTENT_ADD_FLAGS = metotEkle(T_INTENT, 'addFlags', T_INTENT, ['I']);
   const M_SVC_INIT = metotEkle(T_SVC, '<init>', 'V', []);
   const M_BR_INIT = metotEkle(T_BR, '<init>', 'V', []);
   const M_CP_INIT = metotEkle(T_CP, '<init>', 'V', []);
@@ -659,6 +660,8 @@ export function dexOlustur({
     Op.newInstance(1, tIdx(T_INTENT)),
     Op.constString(2, sIdx(STR_ACTION_VIEW)),
     Op.invokeDirect(mIdx(M_INTENT_ACT_URI), [1, 2, 0]),
+    Op.const32(2, 0x10000000),
+    Op.invokeVirtual(mIdx(M_INTENT_ADD_FLAGS), [1, 2]),
     Op.igetObject(0, 3, fIdx(F_KOPRU_AKTIVITE)),
     Op.invokeVirtual(mIdx(M_ACT_START_ACT), [0, 1]),
     Op.returnVoid()

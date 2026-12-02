@@ -6,6 +6,7 @@ import { ikiliDosyaYollariXmlOlustur, ikiliManifestOlustur } from './araclar/Iki
 import { ikonVeKaynakTablosuOlustur } from './araclar/KaynakTablosuOlusturucu.mjs';
 import { hazirZilSesleriniOlustur } from './araclar/SesUretici.mjs';
 import { dexOlustur } from './araclar/DexOlusturucu.mjs';
+import { sdkIleDexDerle } from './araclar/SdkDexDerleyici.mjs';
 import { apkImzala, zipArsiviOlustur } from './araclar/ZipPaketleyici.mjs';
 
 const KOK_DIZIN = path.resolve(import.meta.dirname, '..');
@@ -82,18 +83,24 @@ function ortamAraclariniKontrolEt() {
 function surumBilgisiniHesapla() {
   const pkgYolu = path.join(KOK_DIZIN, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgYolu, 'utf8'));
-  const hamSurum = pkg.version && pkg.version !== '0.0.0' ? pkg.version : '1.0.0';
+  const etiketSurum = (process.env.APK_SURUM_ETIKETI || '').trim().replace(/^v/i, '');
+  const gecerliEtiket = /^\d+\.\d+\.\d+/.test(etiketSurum) ? etiketSurum : '';
+  const hamSurum = gecerliEtiket || (pkg.version && pkg.version !== '0.0.0' ? pkg.version : '1.0.0');
 
   const metaYolu = path.join(CIKTI_DIZIN, 'apk-meta.json');
-  let oncekiKod = 102;
-  if (fs.existsSync(metaYolu)) {
-    try {
-      const onceki = JSON.parse(fs.readFileSync(metaYolu, 'utf8'));
-      if (typeof onceki.versionCode === 'number') {
-        oncekiKod = onceki.versionCode;
+  const surumDosyaYolu = path.join(ANDROID_DIZIN, 'surum.json');
+  let oncekiKod = 108;
+
+  for (const adayYol of [metaYolu, surumDosyaYolu]) {
+    if (fs.existsSync(adayYol)) {
+      try {
+        const onceki = JSON.parse(fs.readFileSync(adayYol, 'utf8'));
+        if (typeof onceki.versionCode === 'number' && onceki.versionCode > oncekiKod) {
+          oncekiKod = onceki.versionCode;
+        }
+      } catch {
+        // Yoksay
       }
-    } catch {
-      // Yoksay
     }
   }
 
@@ -102,7 +109,8 @@ function surumBilgisiniHesapla() {
     version: hamSurum,
     versionCode: oncekiKod + 1,
     builtAt: simdi.toISOString(),
-    builtTimestamp: simdi.getTime()
+    builtTimestamp: simdi.getTime(),
+    surumDosyaYolu
   };
 }
 
@@ -156,8 +164,21 @@ async function anaDerleme() {
     ...firebaseMeta
   };
 
+  const githubRepo = (
+    process.env.VITE_GITHUB_RELEASES_REPO ||
+    process.env.GITHUB_REPOSITORY ||
+    ''
+  ).trim();
+
   console.log('[2/6] Güncel web paketi derleniyor (npx vite build)...');
-  execSync('npx vite build', { cwd: KOK_DIZIN, stdio: 'inherit' });
+  execSync('npx vite build', {
+    cwd: KOK_DIZIN,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      ...(githubRepo ? { VITE_GITHUB_RELEASES_REPO: githubRepo } : {})
+    }
+  });
 
   console.log('[3/6] dist/ içeriği android/app/src/main/assets/www içine gömülüyor...');
   diziniTemizleVeKopyala(DIST_DIZIN, ASSETS_WWW_DIZIN);
@@ -181,11 +202,29 @@ async function anaDerleme() {
     uygulamaAdi: UYGULAMA_ADI,
     zilDosyalari
   });
-  const classesDex = dexOlustur({
-    paketKimligi: PAKET_KIMLIGI,
-    surumAdi: surumMeta.version,
-    surumKodu: surumMeta.versionCode
-  });
+  let classesDex = null;
+  if (ortam.sdkMevcut && ortam.javacVar) {
+    try {
+      classesDex = sdkIleDexDerle({
+        sdkKok: ortam.sdkKok,
+        javaKokDizini: path.join(ANDROID_DIZIN, 'app', 'src', 'main', 'java'),
+        geciciDizin: path.join(ANDROID_DIZIN, '.gecici-dex')
+      });
+      if (classesDex) {
+        console.log('[4/6] Java kaynakları gerçek Android SDK (javac + d8) ile derlendi.');
+      }
+    } catch (sdkHata) {
+      console.warn('[Uyarı] SDK derlemesi atlandı, dahili DEX üreticisine geçiliyor:', sdkHata?.message || sdkHata);
+    }
+  }
+
+  if (!classesDex) {
+    classesDex = dexOlustur({
+      paketKimligi: PAKET_KIMLIGI,
+      surumAdi: surumMeta.version,
+      surumKodu: surumMeta.versionCode
+    });
+  }
 
   const webVarliklari = dizinDosyalariniTopla(ASSETS_WWW_DIZIN);
   const apkDosyalari = [
@@ -214,6 +253,11 @@ async function anaDerleme() {
 
   fs.writeFileSync(ciktiApkYolu, imzaliApk);
   fs.writeFileSync(ciktiMetaYolu, JSON.stringify(apkMetaIcerik, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(
+    surumMeta.surumDosyaYolu,
+    JSON.stringify({ version: surumMeta.version, versionCode: surumMeta.versionCode }, null, 2) + '\n',
+    'utf8'
+  );
 
   const boyutKb = (imzaliApk.length / 1024).toFixed(1);
   console.log(`✅ İmzalı Android APK hazır: android/cikti/${APK_DOSYA_ADI} (${boyutKb} KB, v2/v3 imza bloğu: ${imzaBlokBoyutu} B)`);

@@ -357,14 +357,38 @@ public class MainActivity extends Activity {
                         return;
                     }
 
-                    URL hedefUrl = new URL(indirmeUrl);
-                    baglanti = (HttpURLConnection) hedefUrl.openConnection();
-                    baglanti.setConnectTimeout(15000);
-                    baglanti.setReadTimeout(60000);
-                    baglanti.setInstanceFollowRedirects(true);
-                    baglanti.connect();
+                    URL aktifUrl = new URL(indirmeUrl);
+                    for (int yonlendirme = 0; yonlendirme < 10; yonlendirme++) {
+                        baglanti = (HttpURLConnection) aktifUrl.openConnection();
+                        baglanti.setConnectTimeout(15000);
+                        baglanti.setReadTimeout(60000);
+                        baglanti.setInstanceFollowRedirects(false);
+                        baglanti.setRequestProperty("User-Agent", "AfyonKurye-Android");
+                        baglanti.connect();
 
-                    if (baglanti.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                        int durumKodu = baglanti.getResponseCode();
+                        if (durumKodu == HttpURLConnection.HTTP_MOVED_PERM
+                            || durumKodu == HttpURLConnection.HTTP_MOVED_TEMP
+                            || durumKodu == HttpURLConnection.HTTP_SEE_OTHER
+                            || durumKodu == 307
+                            || durumKodu == 308) {
+                            String konum = baglanti.getHeaderField("Location");
+                            baglanti.disconnect();
+                            baglanti = null;
+                            if (konum == null || konum.trim().isEmpty()) {
+                                return;
+                            }
+                            URL sonrakiUrl = new URL(aktifUrl, konum.trim());
+                            if (!"https".equalsIgnoreCase(sonrakiUrl.getProtocol())) {
+                                return;
+                            }
+                            aktifUrl = sonrakiUrl;
+                            continue;
+                        }
+                        break;
+                    }
+
+                    if (baglanti == null || baglanti.getResponseCode() != HttpURLConnection.HTTP_OK) {
                         return;
                     }
 
