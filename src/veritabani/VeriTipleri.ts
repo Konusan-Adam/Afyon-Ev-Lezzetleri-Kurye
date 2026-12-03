@@ -154,6 +154,13 @@ export interface Kullanici {
   ilce?: string;
   ehliyet_durumu?: string;
   belge_beyani?: string;
+  p1_belge_durumu?: string;
+  p1_belge_no?: string;
+  kurye_faaliyet_belge_durumu?: string;
+  kurye_faaliyet_belge_no?: string;
+  p1_belge_gorsel_url?: string;
+  faaliyet_belge_gorsel_url?: string;
+  ehliyet_gorsel_url?: string;
   guvenlik_sorusu?: string;
   onayli_mi?: boolean;
   onay_durumu?: 'beklemede' | 'onaylandi' | 'reddedildi' | 'askida' | string;

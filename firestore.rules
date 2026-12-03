@@ -1,0 +1,298 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Varsayılan güvenli ağ: tanımlı olmayan tüm yollar kapalıdır
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'aras031@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidSozlesme(data) {
+      return data.keys().hasAll(['baslik', 'icerik']) &&
+        data.baslik is string && data.baslik.size() >= 1 && data.baslik.size() <= 240 &&
+        data.icerik is string && data.icerik.size() <= 150000 &&
+        (!('tur' in data) || (data.tur is string && data.tur.size() >= 1 && data.tur.size() <= 128)) &&
+        (!('kisaBaslik' in data) || (data.kisaBaslik is string && data.kisaBaslik.size() <= 120)) &&
+        (!('versiyon' in data) || (data.versiyon is string && data.versiyon.size() <= 32)) &&
+        (!('konum' in data) || (data.konum is string && data.konum.size() <= 64)) &&
+        (!('zorunluMu' in data) || data.zorunluMu is bool) &&
+        (!('aktifMi' in data) || data.aktifMi is bool);
+    }
+
+    function isValidKuryeBasvuruKaydi(data) {
+      return data.keys().hasAll(['ad_soyad', 'telefon', 'rol']) &&
+        data.ad_soyad is string && data.ad_soyad.size() >= 2 && data.ad_soyad.size() <= 120 &&
+        data.telefon is string && data.telefon.size() >= 10 && data.telefon.size() <= 32 &&
+        data.rol == 'kurye' &&
+        data.onayli_mi == false &&
+        data.onay_durumu == 'beklemede' &&
+        data.askida_mi == false;
+    }
+
+    function isValidKullaniciGuncelleme(data) {
+      return (!('ad_soyad' in data) || (data.ad_soyad is string && data.ad_soyad.size() <= 120)) &&
+        (!('telefon' in data) || (data.telefon is string && data.telefon.size() <= 32)) &&
+        (!('iban' in data) || (data.iban is string && data.iban.size() <= 64)) &&
+        (!('banka_adi' in data) || (data.banka_adi is string && data.banka_adi.size() <= 120));
+    }
+
+    function isValidHukukiLog(data) {
+      return data.keys().hasAll(['kimlik', 'sozlesmeTuru', 'islemTuru', 'onaylandiMi']) &&
+        data.kimlik is string && data.kimlik.size() >= 1 && data.kimlik.size() <= 128 &&
+        data.sozlesmeTuru is string && data.sozlesmeTuru.size() >= 1 && data.sozlesmeTuru.size() <= 128 &&
+        data.islemTuru is string && data.islemTuru.size() >= 1 && data.islemTuru.size() <= 64 &&
+        data.onaylandiMi is bool;
+    }
+
+    function isValidHakedisTalebi(data) {
+      return data.keys().hasAll(['id', 'tutar', 'iban', 'durum']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.tutar is number && data.tutar > 0 &&
+        data.iban is string && data.iban.size() >= 8 && data.iban.size() <= 64 &&
+        data.durum in ['beklemede', 'odendi', 'reddedildi'];
+    }
+
+    function isValidKonum(data) {
+      return data.keys().hasAll(['enlem', 'boylam']) &&
+        data.enlem is number &&
+        data.boylam is number;
+    }
+
+    function isValidBildirim(data) {
+      return data.keys().hasAll(['id', 'tur', 'baslik', 'detay']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.tur is string && data.tur.size() <= 64 &&
+        data.baslik is string && data.baslik.size() <= 200 &&
+        data.detay is string && data.detay.size() <= 1000;
+    }
+
+    // Bağlantı testi dokümanı
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+    }
+
+    // Yönetici listesi
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if isAdmin();
+    }
+
+    // Hukuki Sözleşmeler: Kayıt öncesi herkes okuyabilir; şema doğrulamalı yazma
+    match /sozlesmeler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isValidSozlesme(incoming());
+      allow delete: if isValidId(docId);
+    }
+
+    // Kullanıcılar: Kurye kendi kaydını yalnızca onaysız/beklemede oluşturabilir; onay alanları admin veya şifre sıfırlama dışı kilitli
+    match /kullanicilar/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId) && (isAdmin() || isValidKuryeBasvuruKaydi(incoming()));
+      allow update: if isValidId(docId) && (
+        isAdmin() ||
+        (
+          isValidKullaniciGuncelleme(incoming()) &&
+          incoming().rol == existing().rol &&
+          incoming().onayli_mi == existing().onayli_mi &&
+          incoming().onay_durumu == existing().onay_durumu &&
+          incoming().askida_mi == existing().askida_mi
+        )
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Kuryeler operasyon profilleri
+    match /kuryeler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId) && (isAdmin() || (
+        incoming().onayli_mi == false &&
+        incoming().onay_durumu == 'beklemede' &&
+        incoming().askida_mi == false &&
+        incoming().ad_soyad is string &&
+        incoming().telefon is string
+      ));
+      allow update: if isValidId(docId) && (
+        isAdmin() ||
+        (
+          incoming().onayli_mi == existing().onayli_mi &&
+          incoming().onay_durumu == existing().onay_durumu &&
+          incoming().askida_mi == existing().askida_mi
+        )
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Siparişler, Şube Siparişleri ve Tamamlanan Siparişler
+    match /siparisler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /sube_siparisleri/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /tamamlanan_siparisler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Canlı Kurye Konumları
+    match /kurye_konumlari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId) && isValidKonum(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Hakediş Talepleri ve Hareketleri
+    match /hakedis_talepleri/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId) && isValidHakedisTalebi(incoming()) && incoming().durum == 'beklemede';
+      allow update: if isValidId(docId) && isValidHakedisTalebi(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /hakedis_hareketleri/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId);
+      allow update, delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Hukuki Onay Logları: Yalnızca eklenebilir, değiştirilemez ve silinemez
+    match /hukuki_onay_loglari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId) && isValidHukukiLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Patron / Yönetim Bildirimleri
+    match /patron_bildirimleri/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId) && isValidBildirim(incoming());
+      allow update: if isValidId(docId);
+      allow delete: if isValidId(docId);
+    }
+
+    // Platform Ayarları ve Katalog Koleksiyonları
+    match /genel_ayarlar/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /sistem_ayarlari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /komisyon_ayarlari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow write: if isAdmin() && isValidId(docId);
+    }
+
+    match /reklam_ayarlari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /mutfaklar/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /yemekler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /kategoriler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(docId);
+    }
+
+    match /alt_kategoriler/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(docId);
+    }
+
+    match /kampanyalar/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /gel_al_subeleri/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(docId);
+    }
+
+    match /misafir_kullanicilar/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isValidId(docId);
+    }
+
+    match /ortak_sepet_elemanlari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(docId);
+    }
+
+    match /ortak_sepet_katilimcilari/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(docId);
+    }
+  }
+}

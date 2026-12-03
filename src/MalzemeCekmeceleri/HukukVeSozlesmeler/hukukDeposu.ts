@@ -19,7 +19,6 @@ const ESKI_SILINENLER_ANAHTARI = 'afyon_silinen_sozlesmeler_v1';
 
 export type HedefEkranTipi = 'kurye_basvuru' | 'kayit' | 'siparis' | 'asci_basvuru' | 'tumu';
 
-// Yalnızca anlık Firestore onSnapshot görünümünün bellek içi kopyasıdır; sabit veya yerel önbellekten veri üretmez.
 let bellektekiSozlesmeler: Record<string, HukukiSozlesme> = {};
 
 function eskiYerelSozlesmeOnbelleginiTemizle(): void {
@@ -75,15 +74,18 @@ export function sozlesmeEkranUygunMu(
   if (sozlesme.aktifMi === false) return false;
   if (ekran === 'tumu') return true;
 
-  const tur = String(sozlesme.tur || '').trim();
-  const konum = String(sozlesme.konum || '').trim();
-  const roller = Array.isArray(sozlesme.hedefRoller) ? sozlesme.hedefRoller : [];
+  const tur = String(sozlesme.tur || '').trim().toLowerCase();
+  const konum = String(sozlesme.konum || '').trim().toLowerCase();
+  const roller = Array.isArray(sozlesme.hedefRoller)
+    ? sozlesme.hedefRoller.map((r) => String(r).trim().toLowerCase())
+    : [];
 
   if (ekran === 'kurye_basvuru') {
     if (tur === 'cerez_politikasi') return false;
     if (roller.length > 0) {
       return (
         roller.includes('kurye') ||
+        roller.includes('kuryeler') ||
         roller.includes('tumu') ||
         konum === 'kurye_basvuru' ||
         konum === 'kurye'
@@ -131,7 +133,7 @@ export function sozlesmeEkranUygunMu(
 
 /**
  * Firestore `sozlesmeler` koleksiyonunu `onSnapshot` ile canlı dinler.
- * Sabit liste veya `localStorage` önbelleği asla kullanmaz.
+ * Tek gerçek kaynak Firestore veritabanıdır; Admin panelinden eklenen/güncellenen sözleşmeler anında yansır.
  */
 export function sozlesmeleriCanliDinle(
   geriCagirim: (sozlesmeler: HukukiSozlesme[]) => void,
@@ -158,8 +160,10 @@ export function sozlesmeleriCanliDinle(
 
         snap.forEach((belge) => {
           const sozlesme = belgeyiSozlesmeyeDonustur(belge.data(), belge.id);
-          yeniHarita[sozlesme.tur] = sozlesme;
-          liste.push(sozlesme);
+          if (sozlesme.tur) {
+            yeniHarita[sozlesme.tur] = sozlesme;
+            liste.push(sozlesme);
+          }
         });
 
         bellektekiSozlesmeler = yeniHarita;
@@ -169,17 +173,9 @@ export function sozlesmeleriCanliDinle(
         bellektekiSozlesmeler = {};
         geriCagirim([]);
         const mesaj = hata instanceof Error ? hata.message : String(hata);
-        const yetkiHatasi =
-          mesaj.includes('permission') ||
-          mesaj.includes('insufficient') ||
-          (hata as any)?.code === 'permission-denied';
-        console.warn('Firestore sozlesmeler dinleme uyarısı:', mesaj);
+        console.warn('Firestore sozlesmeler dinleme hatası:', mesaj);
         if (hataGeriCagirim) {
-          hataGeriCagirim(
-            yetkiHatasi
-              ? 'Firestore sözleşmeler koleksiyonu için okuma izni henüz tanımlanmamış.'
-              : 'Firestore sözleşmeler koleksiyonu okunamadı.'
-          );
+          hataGeriCagirim('Firestore sözleşmeler koleksiyonu okunamadı.');
         }
       }
     );
@@ -201,7 +197,8 @@ export function sozlesmeleriCanliDinle(
 export async function firestoreSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
   eskiYerelSozlesmeOnbelleginiTemizle();
   if (!canliFirebaseAktifMi()) {
-    return Object.values(bellektekiSozlesmeler);
+    bellektekiSozlesmeler = {};
+    return [];
   }
 
   try {
@@ -219,8 +216,9 @@ export async function firestoreSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
     bellektekiSozlesmeler = yeniHarita;
     return sozlesmeleriSirala(liste);
   } catch (hata) {
-    console.warn('Firestore sozlesmeler okuma uyarısı:', hata);
-    return Object.values(bellektekiSozlesmeler);
+    console.warn('Firestore sozlesmeler okuma hatası:', hata);
+    bellektekiSozlesmeler = {};
+    return [];
   }
 }
 

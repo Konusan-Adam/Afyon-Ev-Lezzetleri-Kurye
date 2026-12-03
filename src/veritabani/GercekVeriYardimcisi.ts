@@ -199,16 +199,16 @@ export const TEST_MODU = false;
 
 export function reklamAyarlariniGetir(): ReklamAyarlari {
   return {
-    tepeBantAktif: true,
-    tepeMetin: 'Afyon Ev Lezzetleri Canlı Sipariş Sistemine Hoş Geldiniz!',
-    afisAktif: true,
-    afisBaslik: 'Geleneksel Afyon Haşhaşlı Bükmesi',
-    afisAciklama: 'Anne eliyle taze açılan çıtır bükmeler kapınızda.',
-    afisGorselUrl: 'https://images.unsplash.com/photo-1541544741938-0af808871cc0?auto=format&fit=crop&w=800&q=80',
-    kareReklamAktif: true,
-    kareBaslik: 'Öğle Menülerinde %20 İndirim',
-    kareAciklama: 'Çömlek keşkek ve güveç siparişlerinize ayran hediye.',
-    kareGorselUrl: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&w=600&q=80',
+    tepeBantAktif: false,
+    tepeMetin: '',
+    afisAktif: false,
+    afisBaslik: '',
+    afisAciklama: '',
+    afisGorselUrl: '',
+    kareReklamAktif: false,
+    kareBaslik: '',
+    kareAciklama: '',
+    kareGorselUrl: '',
     anaAfisListesi: [],
     tepeBantListesi: [],
     kareReklamListesi: []

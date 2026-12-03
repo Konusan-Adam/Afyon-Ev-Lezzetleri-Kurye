@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "Sozlesme": {
+      "title": "Hukuki Sözleşme",
+      "description": "Platform genelinde ve kurye kayıt ekranında sunulan canlı hukuki sözleşme belgesi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tur": { "type": "string", "maxLength": 128 },
+        "baslik": { "type": "string", "maxLength": 240 },
+        "kisaBaslik": { "type": "string", "maxLength": 120 },
+        "icerik": { "type": "string", "maxLength": 100000 },
+        "versiyon": { "type": "string", "maxLength": 32 },
+        "guncellenmeTarihi": { "type": "string", "maxLength": 64 },
+        "konum": { "type": "string", "maxLength": 64 },
+        "zorunluMu": { "type": "boolean" },
+        "aktifMi": { "type": "boolean" },
+        "silinebilirMi": { "type": "boolean" }
+      },
+      "required": ["tur", "baslik", "icerik"]
+    },
+    "Kullanici": {
+      "title": "Kullanıcı",
+      "description": "Kurye ve platform kullanıcı hesap kaydı.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "kimlik": { "type": "string", "maxLength": 128 },
+        "ad_soyad": { "type": "string", "maxLength": 120 },
+        "telefon": { "type": "string", "maxLength": 32 },
+        "rol": { "type": "string", "maxLength": 32 },
+        "arac_tipi": { "type": "string", "maxLength": 64 },
+        "plaka": { "type": "string", "maxLength": 32 },
+        "ilce": { "type": "string", "maxLength": 64 },
+        "p1_belge_durumu": { "type": "string", "maxLength": 160 },
+        "p1_belge_no": { "type": "string", "maxLength": 64 },
+        "kurye_faaliyet_belge_durumu": { "type": "string", "maxLength": 160 },
+        "kurye_faaliyet_belge_no": { "type": "string", "maxLength": 64 },
+        "onayli_mi": { "type": "boolean" },
+        "onay_durumu": { "type": "string", "maxLength": 32 },
+        "askida_mi": { "type": "boolean" }
+      },
+      "required": ["ad_soyad", "telefon", "rol"]
+    },
+    "Kurye": {
+      "title": "Kurye Operasyon Profili",
+      "description": "Kurye operasyon durumu, belge durumu ve bakiye kaydı.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "kimlik": { "type": "string", "maxLength": 128 },
+        "ad_soyad": { "type": "string", "maxLength": 120 },
+        "telefon": { "type": "string", "maxLength": 32 },
+        "arac_tipi": { "type": "string", "maxLength": 64 },
+        "plaka": { "type": "string", "maxLength": 32 },
+        "ilce": { "type": "string", "maxLength": 64 },
+        "onayli_mi": { "type": "boolean" },
+        "onay_durumu": { "type": "string", "maxLength": 32 },
+        "durum": { "type": "string", "maxLength": 32 },
+        "askida_mi": { "type": "boolean" },
+        "bakiye": { "type": "number" }
+      },
+      "required": ["ad_soyad", "telefon"]
+    },
+    "Siparis": {
+      "title": "Sipariş / Kurye Paketi",
+      "description": "Mutfak ve şube teslimat sipariş kaydı.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "siparis_kodu": { "type": "string", "maxLength": 64 },
+        "durum": { "type": "string", "maxLength": 64 },
+        "asama": { "type": "string", "maxLength": 64 },
+        "kurye_id": { "type": "string", "maxLength": 128 },
+        "kurye_adi": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "HukukiOnayLogu": {
+      "title": "Hukuki Onay Logu",
+      "description": "Değiştirilemez SHA-256 ve RFC 3161 zaman damgalı hukuki onay kanıtı.",
+      "type": "object",
+      "properties": {
+        "kimlik": { "type": "string", "maxLength": 128 },
+        "sozlesmeTuru": { "type": "string", "maxLength": 128 },
+        "sozlesmeVersiyonu": { "type": "string", "maxLength": 32 },
+        "islemTuru": { "type": "string", "maxLength": 64 },
+        "onaylandiMi": { "type": "boolean" }
+      },
+      "required": ["kimlik", "sozlesmeTuru", "islemTuru", "onaylandiMi"]
+    },
+    "KuryeKonumu": {
+      "title": "Canlı Kurye Konumu",
+      "description": "Kuryenin anlık GPS koordinat ve hız verisi.",
+      "type": "object",
+      "properties": {
+        "kurye_id": { "type": "string", "maxLength": 128 },
+        "enlem": { "type": "number" },
+        "boylam": { "type": "number" }
+      },
+      "required": ["enlem", "boylam"]
+    },
+    "HakedisTalebi": {
+      "title": "Hakediş Çekim Talebi",
+      "description": "Kurye ve mutfak hakediş ödeme talebi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tutar": { "type": "number" },
+        "iban": { "type": "string", "maxLength": 64 },
+        "durum": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "tutar", "iban", "durum"]
+    },
+    "PatronBildirimi": {
+      "title": "Yönetim Bildirimi",
+      "description": "Yeni kurye başvurusu ve operasyon bildirimleri.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tur": { "type": "string", "maxLength": 64 },
+        "baslik": { "type": "string", "maxLength": 200 },
+        "detay": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["id", "tur", "baslik", "detay"]
+    },
+    "GenelKayit": {
+      "title": "Genel Platform Kaydı",
+      "description": "Ayarlar, katalog ve yardımcı koleksiyon dokümanı.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 }
+      }
+    }
+  },
+  "firestore": {
+    "/sozlesmeler/{docId}": {
+      "schema": { "$ref": "#/entities/Sozlesme" },
+      "description": "Admin tarafından yönetilen ve kayıt/onay ekranlarında canlı dinlenen hukuki sözleşmeler."
+    },
+    "/kullanicilar/{docId}": {
+      "schema": { "$ref": "#/entities/Kullanici" },
+      "description": "Kurye ve sistem kullanıcı hesapları."
+    },
+    "/kuryeler/{docId}": {
+      "schema": { "$ref": "#/entities/Kurye" },
+      "description": "Kurye operasyon profilleri."
+    },
+    "/siparisler/{docId}": {
+      "schema": { "$ref": "#/entities/Siparis" },
+      "description": "Mutfak siparişleri ve kurye paketleri."
+    },
+    "/sube_siparisleri/{docId}": {
+      "schema": { "$ref": "#/entities/Siparis" },
+      "description": "Şube teslimat siparişleri."
+    },
+    "/tamamlanan_siparisler/{docId}": {
+      "schema": { "$ref": "#/entities/Siparis" },
+      "description": "Teslimatı tamamlanan sipariş arşiv kayıtları."
+    },
+    "/kurye_konumlari/{docId}": {
+      "schema": { "$ref": "#/entities/KuryeKonumu" },
+      "description": "Canlı kurye GPS konum kayıtları."
+    },
+    "/hakedis_talepleri/{docId}": {
+      "schema": { "$ref": "#/entities/HakedisTalebi" },
+      "description": "Hakediş ödeme talepleri."
+    },
+    "/hakedis_hareketleri/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Kurye teslimat hakediş hareket kayıtları."
+    },
+    "/hukuki_onay_loglari/{docId}": {
+      "schema": { "$ref": "#/entities/HukukiOnayLogu" },
+      "description": "Değiştirilemez hukuki onay ve zaman damgası kanıt logları."
+    },
+    "/patron_bildirimleri/{docId}": {
+      "schema": { "$ref": "#/entities/PatronBildirimi" },
+      "description": "Yönetici operasyon bildirimleri."
+    },
+    "/genel_ayarlar/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Kurye ücret ve genel platform ayarları."
+    },
+    "/sistem_ayarlari/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Kupon, reklam ve sistem ayarları."
+    },
+    "/komisyon_ayarlari/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Komisyon oranları."
+    },
+    "/reklam_ayarlari/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Afiş ve reklam ayarları."
+    },
+    "/mutfaklar/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Mutfak ve restoran kayıtları."
+    },
+    "/yemekler/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Menü ürün kayıtları."
+    },
+    "/kategoriler/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Ana kategoriler."
+    },
+    "/alt_kategoriler/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Alt kategoriler."
+    },
+    "/kampanyalar/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Aktif kampanya kayıtları."
+    },
+    "/gel_al_subeleri/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Gel-Al şube noktaları."
+    },
+    "/misafir_kullanicilar/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Misafir profilleri."
+    },
+    "/ortak_sepet_elemanlari/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Ortak sepet öğeleri."
+    },
+    "/ortak_sepet_katilimcilari/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Ortak sepet katılımcıları."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Yetkili yönetici UID listesi."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/GenelKayit" },
+      "description": "Bağlantı doğrulama dokümanı."
+    }
+  }
+}

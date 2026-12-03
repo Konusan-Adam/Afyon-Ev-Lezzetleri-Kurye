@@ -18,6 +18,7 @@ export function useCanliSozlesmeler(ekran: HedefEkranTipi = 'kurye_basvuru') {
     const aboneligiBitir = sozlesmeleriCanliDinle(
       (liste) => {
         setTumSozlesmeler(liste);
+        setHata('');
         setYukleniyor(false);
       },
       (hataMesaji) => {

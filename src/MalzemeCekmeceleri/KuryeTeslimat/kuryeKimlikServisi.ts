@@ -31,6 +31,19 @@ export const KURYE_ARAC_TIPLERI = [
   'Yaya'
 ] as const;
 
+export const P1_YETKI_BELGESI_DURUMLARI = [
+  'P1* (Esnaf Kurye) Yetki Belgesi Mevcut',
+  'Firma P1 Yetki Belgesine Bağlı Çalışıyorum',
+  'Başvuru Aşamasında (e-Devlet / UAB Sürecinde)',
+  'Bisiklet / Yaya (P1 Muafiyeti)'
+] as const;
+
+export const KURYE_FAALIYET_BELGESI_DURUMLARI = [
+  'Kurye Faaliyet Belgesi Mevcut',
+  'Başvuru / Eğitim Sürecinde',
+  'Bisiklet / Yaya (Faaliyet Belgesi Muaf)'
+] as const;
+
 export const AFYON_ILCELERI = [
   'Merkez',
   'Sandıklı',
@@ -65,6 +78,13 @@ export interface KuryeKayitBilgisi {
   plaka?: string;
   ehliyet_durumu: string;
   belge_beyani: string;
+  p1_belge_durumu: string;
+  p1_belge_no?: string;
+  kurye_faaliyet_belge_durumu: string;
+  kurye_faaliyet_belge_no?: string;
+  p1_belge_gorsel_url?: string;
+  faaliyet_belge_gorsel_url?: string;
+  ehliyet_gorsel_url?: string;
   onaylanan_sozlesmeler: HukukiSozlesme[];
 }
 
@@ -425,6 +445,27 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     return kayitHatasiDondur('Lütfen ehliyet ve adli sicil / belge beyanını seçiniz.');
   }
 
+  const p1BelgeDurumu = String(girdi.p1_belge_durumu || '').trim();
+  const p1BelgeNo = String(girdi.p1_belge_no || '').trim().toUpperCase();
+  if (!p1BelgeDurumu) {
+    return kayitHatasiDondur('Lütfen P1 / P1* Yetki Belgesi durumunuzu seçiniz.');
+  }
+  if (
+    (p1BelgeDurumu.includes('Mevcut') || p1BelgeDurumu.includes('Bağlı')) &&
+    p1BelgeNo.length < 4
+  ) {
+    return kayitHatasiDondur('Lütfen geçerli P1 / P1* Yetki Belgesi numarasını giriniz.');
+  }
+
+  const faaliyetDurumu = String(girdi.kurye_faaliyet_belge_durumu || '').trim();
+  const faaliyetNo = String(girdi.kurye_faaliyet_belge_no || '').trim().toUpperCase();
+  if (!faaliyetDurumu) {
+    return kayitHatasiDondur('Lütfen Kurye Faaliyet Belgesi durumunuzu seçiniz.');
+  }
+  if (faaliyetDurumu.includes('Mevcut') && faaliyetNo.length < 4) {
+    return kayitHatasiDondur('Lütfen geçerli Kurye Faaliyet Belgesi numarasını giriniz.');
+  }
+
   const onaylananListe = Array.isArray(girdi.onaylanan_sozlesmeler)
     ? girdi.onaylanan_sozlesmeler
     : [];
@@ -482,6 +523,13 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     ilce: girdi.ilce || 'Merkez',
     ehliyet_durumu: girdi.ehliyet_durumu,
     belge_beyani: girdi.belge_beyani,
+    p1_belge_durumu: p1BelgeDurumu,
+    p1_belge_no: p1BelgeNo,
+    kurye_faaliyet_belge_durumu: faaliyetDurumu,
+    kurye_faaliyet_belge_no: faaliyetNo,
+    p1_belge_gorsel_url: girdi.p1_belge_gorsel_url || '',
+    faaliyet_belge_gorsel_url: girdi.faaliyet_belge_gorsel_url || '',
+    ehliyet_gorsel_url: girdi.ehliyet_gorsel_url || '',
     onayli_mi: false,
     onay_durumu: 'beklemede',
     askida_mi: false,
@@ -508,6 +556,13 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
         ilce: kullaniciBelgesi.ilce,
         ehliyet_durumu: girdi.ehliyet_durumu,
         belge_beyani: girdi.belge_beyani,
+        p1_belge_durumu: p1BelgeDurumu,
+        p1_belge_no: p1BelgeNo,
+        kurye_faaliyet_belge_durumu: faaliyetDurumu,
+        kurye_faaliyet_belge_no: faaliyetNo,
+        p1_belge_gorsel_url: girdi.p1_belge_gorsel_url || '',
+        faaliyet_belge_gorsel_url: girdi.faaliyet_belge_gorsel_url || '',
+        ehliyet_gorsel_url: girdi.ehliyet_gorsel_url || '',
         onayli_mi: false,
         onay_durumu: 'beklemede',
         durum: 'molada',
@@ -525,7 +580,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
   patronBildirimiEkle(
     'yeni_kurye',
     'Yeni Kurye Başvurusu 🛵',
-    `${adSoyad} (${duzgunTelefon} • ${kullaniciBelgesi.ilce} • ${aracTipi}) kurye başvurusu yaptı. Onay bekliyor.`,
+    `${adSoyad} (${duzgunTelefon} • ${kullaniciBelgesi.ilce} • ${aracTipi} • ${p1BelgeDurumu}) kurye başvurusu yaptı. Onay bekliyor.`,
     kimlikId
   );
 
@@ -539,7 +594,11 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
       plaka: kullaniciBelgesi.plaka,
       ilce: kullaniciBelgesi.ilce,
       ehliyetDurumu: girdi.ehliyet_durumu,
-      belgeBeyani: girdi.belge_beyani
+      belgeBeyani: girdi.belge_beyani,
+      p1BelgeDurumu,
+      p1BelgeNo,
+      kuryeFaaliyetBelgeDurumu: faaliyetDurumu,
+      kuryeFaaliyetBelgeNo: faaliyetNo
     }
   }).catch((err) => {
     console.warn('Kurye kayıt hukuki damgalama uyarısı:', err);

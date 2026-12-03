@@ -23,10 +23,13 @@ import { kullaniciHafizasiKullan } from '@/src/OrtakHavuz/KullaniciHafizasi';
 import {
   AFYON_ILCELERI,
   KURYE_ARAC_TIPLERI,
+  KURYE_FAALIYET_BELGESI_DURUMLARI,
   KURYE_GUVENLIK_SORULARI,
+  P1_YETKI_BELGESI_DURUMLARI,
   kuryeGuvenlikSorusuGetir,
   kuryeSifreSifirla
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
+import { KuryeResmiBelgeAlani } from '@/src/VitrinOdasi/Bilesenler/KuryeTeslimat/KuryeResmiBelgeAlani';
 import { hukukiSozlesmeleriGetir } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import { useCanliSozlesmeler } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/useCanliSozlesmeler';
 import {
@@ -87,6 +90,15 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [plaka, setPlaka] = useState('');
   const [ehliyetDurumu, setEhliyetDurumu] = useState<string>(EHLIYET_SECENEKLERI[0]);
   const [belgeBeyani, setBelgeBeyani] = useState<string>(BELGE_BEYAN_SECENEKLERI[0]);
+  const [p1BelgeDurumu, setP1BelgeDurumu] = useState<string>(P1_YETKI_BELGESI_DURUMLARI[0]);
+  const [p1BelgeNo, setP1BelgeNo] = useState('');
+  const [faaliyetBelgeDurumu, setFaaliyetBelgeDurumu] = useState<string>(
+    KURYE_FAALIYET_BELGESI_DURUMLARI[0]
+  );
+  const [faaliyetBelgeNo, setFaaliyetBelgeNo] = useState('');
+  const [p1BelgeGorselUrl, setP1BelgeGorselUrl] = useState('');
+  const [faaliyetBelgeGorselUrl, setFaaliyetBelgeGorselUrl] = useState('');
+  const [ehliyetGorselUrl, setEhliyetGorselUrl] = useState('');
 
   // Dinamik Firestore sözleşme okuma & onay durumları
   const [okunanSozlesmeler, setOkunanSozlesmeler] = useState<Record<string, boolean>>({});
@@ -187,6 +199,8 @@ export const KuryeGirisEkrani: React.FC = () => {
   const tumZorunluOnayliMi =
     !sozlesmelerYukleniyor &&
     !sozlesmeHatasi &&
+    dinamikSozlesmeler.length > 0 &&
+    zorunluSozlesmeler.length > 0 &&
     zorunluSozlesmeler.every(
       (s) => Boolean(okunanSozlesmeler[s.tur]) && Boolean(onaylananSozlesmeler[s.tur])
     );
@@ -225,6 +239,13 @@ export const KuryeGirisEkrani: React.FC = () => {
       plaka: aracPlakaGerekli ? plaka : '',
       ehliyet_durumu: ehliyetDurumu,
       belge_beyani: belgeBeyani,
+      p1_belge_durumu: p1BelgeDurumu,
+      p1_belge_no: p1BelgeNo,
+      kurye_faaliyet_belge_durumu: faaliyetBelgeDurumu,
+      kurye_faaliyet_belge_no: faaliyetBelgeNo,
+      p1_belge_gorsel_url: p1BelgeGorselUrl,
+      faaliyet_belge_gorsel_url: faaliyetBelgeGorselUrl,
+      ehliyet_gorsel_url: ehliyetGorselUrl,
       onaylanan_sozlesmeler: onaylananListe
     });
 
@@ -244,6 +265,11 @@ export const KuryeGirisEkrani: React.FC = () => {
     setKayitSifre('');
     setKayitSifreTekrar('');
     setGuvenlikCevabi('');
+    setP1BelgeNo('');
+    setFaaliyetBelgeNo('');
+    setP1BelgeGorselUrl('');
+    setFaaliyetBelgeGorselUrl('');
+    setEhliyetGorselUrl('');
     setOkunanSozlesmeler({});
     setOnaylananSozlesmeler({});
   };
@@ -332,18 +358,20 @@ export const KuryeGirisEkrani: React.FC = () => {
     <div className="min-h-screen bg-[#0C020E] text-gray-100 font-sans flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-lg bg-[#180A1F] border border-[#4B1D55] rounded-3xl shadow-2xl shadow-black/80 overflow-hidden">
         {/* Üst Kurumsal Başlık */}
-        <div className="bg-gradient-to-r from-[#2D0E36] via-[#41154E] to-[#240B2C] border-b border-[#4B1D55] px-5 py-5 flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-amber-500 p-0.5 shadow-lg shrink-0">
-            <div className="w-full h-full rounded-[14px] bg-[#180A1F] flex items-center justify-center">
-              <Bike className="w-6 h-6 text-amber-400" />
-            </div>
+        <div className="bg-gradient-to-r from-[#2D0E36] via-[#41154E] to-[#240B2C] border-b border-[#4B1D55] px-5 py-6 flex flex-col items-center justify-center text-center gap-3">
+          <div className="w-20 h-20 rounded-2xl bg-gradient-to-tr from-amber-500/30 to-purple-500/30 p-0.5 shadow-lg shrink-0 flex items-center justify-center overflow-hidden border-2 border-amber-400/50">
+            <img
+              src="/public/assets/aistudio/image_48081a60_bc73ebae.jpg"
+              alt="Afyon Ev Lezzetleri"
+              className="w-full h-full object-cover rounded-[14px]"
+            />
           </div>
-          <div className="min-w-0">
+          <div className="space-y-0.5">
             <h1 className="font-sans font-black text-base sm:text-lg text-white tracking-tight">
-              Afyon Ev Lezzetleri — Kurye Paneli
+              Afyon Ev Lezzetleri
             </h1>
-            <p className="text-xs text-purple-200/80 mt-0.5">
-              Yalnızca yetkili kurye personeli girişi ve zaman damgalı kurye başvurusu
+            <p className="text-[11px] text-purple-200/80">
+              Kurye Operasyon ve Giriş Paneli
             </p>
           </div>
         </div>
@@ -721,6 +749,23 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
               </div>
 
+              <KuryeResmiBelgeAlani
+                p1BelgeDurumu={p1BelgeDurumu}
+                onP1BelgeDurumuDegistir={setP1BelgeDurumu}
+                p1BelgeNo={p1BelgeNo}
+                onP1BelgeNoDegistir={setP1BelgeNo}
+                faaliyetBelgeDurumu={faaliyetBelgeDurumu}
+                onFaaliyetBelgeDurumuDegistir={setFaaliyetBelgeDurumu}
+                faaliyetBelgeNo={faaliyetBelgeNo}
+                onFaaliyetBelgeNoDegistir={setFaaliyetBelgeNo}
+                p1BelgeGorselUrl={p1BelgeGorselUrl}
+                onP1BelgeGorselUrlDegistir={setP1BelgeGorselUrl}
+                faaliyetBelgeGorselUrl={faaliyetBelgeGorselUrl}
+                onFaaliyetBelgeGorselUrlDegistir={setFaaliyetBelgeGorselUrl}
+                ehliyetGorselUrl={ehliyetGorselUrl}
+                onEhliyetGorselUrlDegistir={setEhliyetGorselUrl}
+              />
+
               {/* Dinamik Firestore Sözleşme Onayları + Oku Modalları */}
               <div className="p-4 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -776,7 +821,7 @@ export const KuryeGirisEkrani: React.FC = () => {
                                   onClick={() => sozlesmeMetniniAc(sozlesme.tur)}
                                   className="underline text-amber-300 hover:text-amber-200 font-bold text-left cursor-pointer"
                                 >
-                                  {sozlesme.baslik}
+                                  {sozlesme.kisaBaslik || sozlesme.baslik}
                                 </button>{' '}
                                 <span>metnini okudum, şartları kabul ediyorum.</span>{' '}
                                 {sozlesme.zorunluMu !== false ? (
