@@ -3,8 +3,11 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
-  setDoc
+  query,
+  setDoc,
+  type QueryConstraint
 } from 'firebase/firestore';
 import {
   canliFirebaseAktifMi,
@@ -23,13 +26,35 @@ function tanimsizAlanlariTemizle(deger: any): any {
   return sonuc;
 }
 
-export async function guvenliKoleksiyonGetir<T>(koleksiyonAdi: string): Promise<T[]> {
+export async function guvenliKoleksiyonGetir<T>(
+  koleksiyonAdi: string,
+  maksimumBelge: number = 100
+): Promise<T[]> {
   if (!canliFirebaseAktifMi()) return [];
   try {
-    const snap = await getDocs(collection(firebaseVeritabani, koleksiyonAdi));
+    const sorgu = query(
+      collection(firebaseVeritabani, koleksiyonAdi),
+      limit(Math.max(1, maksimumBelge))
+    );
+    const snap = await getDocs(sorgu);
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
   } catch (hata) {
     console.warn(`Güvenli Firestore okuma uyarısı (${koleksiyonAdi}):`, hata);
+    return [];
+  }
+}
+
+export async function guvenliSorguGetir<T>(
+  koleksiyonAdi: string,
+  kisitlamalar: QueryConstraint[]
+): Promise<T[]> {
+  if (!canliFirebaseAktifMi()) return [];
+  try {
+    const sorgu = query(collection(firebaseVeritabani, koleksiyonAdi), ...kisitlamalar);
+    const snap = await getDocs(sorgu);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
+  } catch (hata) {
+    console.warn(`Güvenli Firestore sorgu okuma uyarısı (${koleksiyonAdi}):`, hata);
     return [];
   }
 }
@@ -69,17 +94,44 @@ export async function guvenliBelgeKaydet(
 
 export function guvenliKoleksiyonDinle<T>(
   koleksiyonAdi: string,
-  geriCagirim: (veriler: T[]) => void
+  geriCagirim: (veriler: T[]) => void,
+  maksimumBelge: number = 100
 ): () => void {
   if (!canliFirebaseAktifMi()) return () => {};
   try {
-    return onSnapshot(
+    const sorgu = query(
       collection(firebaseVeritabani, koleksiyonAdi),
+      limit(Math.max(1, maksimumBelge))
+    );
+    return onSnapshot(
+      sorgu,
       (snap) => {
         geriCagirim(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T));
       },
       (hata) => {
         console.warn(`Güvenli Firestore dinleme uyarısı (${koleksiyonAdi}):`, hata);
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export function guvenliSorguDinle<T>(
+  koleksiyonAdi: string,
+  kisitlamalar: QueryConstraint[],
+  geriCagirim: (veriler: T[]) => void
+): () => void {
+  if (!canliFirebaseAktifMi()) return () => {};
+  try {
+    const sorgu = query(collection(firebaseVeritabani, koleksiyonAdi), ...kisitlamalar);
+    return onSnapshot(
+      sorgu,
+      (snap) => {
+        geriCagirim(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T));
+      },
+      (hata) => {
+        console.warn(`Güvenli Firestore sorgu dinleme uyarısı (${koleksiyonAdi}):`, hata);
       }
     );
   } catch {

@@ -1,9 +1,28 @@
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { limit, where } from 'firebase/firestore';
+import { belgeGetir, belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
+import { guvenliBelgeGetir, guvenliSorguGetir } from './GuvenliFirestoreYardimcisi';
+
+async function siparisiHedefliBul(siparisAnahtari: string): Promise<any[]> {
+  const dogrudan = await belgeGetir<any>('siparisler', siparisAnahtari);
+  if (dogrudan) return [dogrudan];
+
+  const kodIle = await guvenliSorguGetir<any>('siparisler', [
+    where('siparis_kodu', '==', siparisAnahtari),
+    limit(3)
+  ]);
+  if (kodIle.length > 0) return kodIle;
+
+  const camelKodIle = await guvenliSorguGetir<any>('siparisler', [
+    where('siparisKodu', '==', siparisAnahtari),
+    limit(3)
+  ]);
+  return camelKodIle;
+}
 
 export async function kuryePaketiUzerineAl(
   siparisId: string,
@@ -13,35 +32,49 @@ export async function kuryePaketiUzerineAl(
   tahminiDakika: number = 15
 ): Promise<{ basarili: boolean; mesaj: string }> {
   try {
-    // 🛡️ Güvenlik Zırhı: Onaylanmamış kurye paket alamaz
-    const kullanicilar = await koleksiyonGetir<any>('kullanicilar');
-    const kuryeKayiT = kullanicilar.find((k: any) => k.id === kuryeId || k.kimlik === kuryeId);
-    if (kuryeKayiT && (kuryeKayiT.onayli_mi === false || kuryeKayiT.askida_mi === true || kuryeKayiT.onay_durumu === 'beklemede' || kuryeKayiT.onay_durumu === 'askida')) {
-      return { basarili: false, mesaj: 'Hesabınız henüz patron tarafından onaylanmadı. Onaysız kuryeler paket teslim alamaz!' };
+    // 🛡️ Tekil belge okuması: Tüm kullanıcıları çekmek yerine sadece ilgili kuryeyi oku
+    const kuryeKaydi =
+      (await guvenliBelgeGetir<any>('kullanicilar', kuryeId)) ||
+      (await guvenliBelgeGetir<any>('kuryeler', kuryeId));
+
+    if (
+      kuryeKaydi &&
+      (kuryeKaydi.onayli_mi === false ||
+        kuryeKaydi.askida_mi === true ||
+        kuryeKaydi.onay_durumu === 'beklemede' ||
+        kuryeKaydi.onay_durumu === 'askida')
+    ) {
+      return {
+        basarili: false,
+        mesaj: 'Hesabınız henüz patron tarafından onaylanmadı. Onaysız kuryeler paket teslim alamaz!'
+      };
     }
 
-    const tum = await koleksiyonGetir<any>('siparisler');
-    const siparis = tum.find((s) => s.id === siparisId || s.siparisKodu === siparisId || s.siparis_kodu === siparisId);
+    const bulunanlar = await siparisiHedefliBul(siparisId);
+    const siparis = bulunanlar[0];
     if (!siparis) return { basarili: false, mesaj: 'Sipariş bulunamadı.' };
 
     const durum = (siparis.durum || '').toLowerCase();
     const asama = (siparis.asama || '').toLowerCase();
-    const mutfakPaketlediMi = 
-      durum === 'paketlendi' || 
-      durum === 'yolda' || 
-      asama === 'paketlendi' || 
-      asama === 'kurye_geliyor' || 
+    const mutfakPaketlediMi =
+      durum === 'paketlendi' ||
+      durum === 'yolda' ||
+      asama === 'paketlendi' ||
+      asama === 'kurye_geliyor' ||
       asama === 'kuryede';
 
     if (!mutfakPaketlediMi) {
-      return { basarili: false, mesaj: 'HATA: Mutfak henüz "Kurye Gelsin (Paketle)" butonuna basmadı! Mutfak onaylamadan kurye bu paketi alamaz.' };
+      return {
+        basarili: false,
+        mesaj: 'HATA: Mutfak henüz "Kurye Gelsin (Paketle)" butonuna basmadı! Mutfak onaylamadan kurye bu paketi alamaz.'
+      };
     }
 
     if (siparis.kurye_id && siparis.kurye_id !== kuryeId) {
       return { basarili: false, mesaj: 'Bu paket az önce başka bir kurye tarafından alındı!' };
     }
 
-    const kuryeTelefon = String(kuryeTelefonParam || kuryeKayiT?.telefon || '').trim();
+    const kuryeTelefon = String(kuryeTelefonParam || kuryeKaydi?.telefon || '').trim();
     const gecerliTahminiDakika = Number(tahminiDakika) > 0 ? Number(tahminiDakika) : 15;
     const aciklamaMetni = `Kurye (${kuryeAdi}) paketi almak için yola çıktı. 5 dakika içinde teslim alması gerekmektedir!`;
 
@@ -52,16 +85,14 @@ export async function kuryePaketiUzerineAl(
       kurye_tahmini_dakika: gecerliTahminiDakika,
       asama: 'kurye_geliyor',
       kurye_alis_zamani: Date.now(),
-      kurye_teslim_aldi_mi: false,
+      kurye_teslim_aldi_mi: false
     };
 
-    // 1. Yerel hafızayı güncelle
     yerelSiparisDurumGuncelle(siparis.id || siparisId, 'paketlendi', aciklamaMetni, kuryeAtamaAlanlari);
     if (siparis.siparis_kodu) {
       yerelSiparisDurumGuncelle(siparis.siparis_kodu, 'paketlendi', aciklamaMetni, kuryeAtamaAlanlari);
     }
 
-    // 2. Canlı sinyal fırlat
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('afyon_siparis_durum_degisti', {
@@ -82,7 +113,6 @@ export async function kuryePaketiUzerineAl(
       durum_aciklamasi: aciklamaMetni
     });
 
-    // 🔔 Mutfağa Bildirim Gönder: Kurye yola çıktı
     patronBildirimiEkle(
       'siparis_durumu',
       'Kurye Yola Çıktı! 🛵',
@@ -114,41 +144,43 @@ export async function kuryePaketiUzerineAl(
     return kayit
       ? { basarili: true, mesaj: 'Paket üzerinize kilitlendi! 5 dakika içinde mutfaktan teslim almanız gerekmektedir.' }
       : { basarili: false, mesaj: 'Kayıt sırasında hata oluştu.' };
-  } catch (hata) {
+  } catch {
     return { basarili: false, mesaj: 'Bağlantı hatası oluştu.' };
   }
 }
 
-// 📦 Kurye Mutfaktan Paketi Teslim Aldı (Adres Açılır)
 export async function kuryePaketiTeslimAldi(
   siparisId: string,
   kuryeId: string
 ): Promise<{ basarili: boolean; mesaj: string }> {
   try {
-    const tum = await koleksiyonGetir<any>('siparisler');
-    const siparis = tum.find((s) => s.id === siparisId || s.siparisKodu === siparisId || s.siparis_kodu === siparisId);
+    const bulunanlar = await siparisiHedefliBul(siparisId);
+    const siparis = bulunanlar[0];
     if (!siparis) return { basarili: false, mesaj: 'Sipariş bulunamadı.' };
 
-    const mutfakTeslimEttiMi = 
-      siparis.durum === 'yolda' || 
-      siparis.durum === 'teslim_edildi' || 
-      siparis.asama === 'kuryede' || 
+    const mutfakTeslimEttiMi =
+      siparis.durum === 'yolda' ||
+      siparis.durum === 'teslim_edildi' ||
+      siparis.asama === 'kuryede' ||
       siparis.asama === 'teslim_edildi';
 
     if (!mutfakTeslimEttiMi) {
-      return { basarili: false, mesaj: 'HATA: Mutfak henüz "Kuryeye Teslim Edildi" onayını vermedi! Mutfak onaylamadan paketi teslim alamazsınız.' };
+      return {
+        basarili: false,
+        mesaj: 'HATA: Mutfak henüz "Kuryeye Teslim Edildi" onayını vermedi! Mutfak onaylamadan paketi teslim alamazsınız.'
+      };
     }
 
     const aciklamaMetni = 'Kurye paketi mutfaktan teslim aldı, adrese doğru yola çıktı!';
 
     yerelSiparisDurumGuncelle(siparis.id || siparisId, 'yolda', aciklamaMetni, {
       asama: 'kuryede',
-      kurye_teslim_aldi_mi: true,
+      kurye_teslim_aldi_mi: true
     });
     if (siparis.siparis_kodu) {
       yerelSiparisDurumGuncelle(siparis.siparis_kodu, 'yolda', aciklamaMetni, {
         asama: 'kuryede',
-        kurye_teslim_aldi_mi: true,
+        kurye_teslim_aldi_mi: true
       });
     }
 
@@ -200,24 +232,30 @@ export async function kuryePaketiTeslimAldi(
     return kayit
       ? { basarili: true, mesaj: 'Paket teslim alındı! Müşteri açık adresi ve canlı takip aktif edildi.' }
       : { basarili: false, mesaj: 'Kayıt sırasında hata oluştu.' };
-  } catch (hata) {
+  } catch {
     return { basarili: false, mesaj: 'Bağlantı hatası oluştu.' };
   }
 }
 
-// ⏱️ 5 Dakika Kuralı Zaman Aşımı Kontrolü
-export async function kuryeZamanAsimiKontrolEt() {
+// ⏱️ 5 Dakika Kuralı Zaman Aşımı Kontrolü (Yalnızca aday paket varsa sorgular)
+export async function kuryeZamanAsimiKontrolEt(onbellekPaketler?: any[]) {
   try {
-    const tum = await koleksiyonGetir<any>('siparisler');
-    const simdi = Date.now();
-    const BEKLEME_SURESI_MS = 5 * 60 * 1000; // 5 Dakika
+    const adaylar = Array.isArray(onbellekPaketler)
+      ? onbellekPaketler
+      : await guvenliSorguGetir<any>('siparisler', [
+          where('asama', '==', 'kurye_geliyor'),
+          limit(25)
+        ]);
 
-    for (const sip of tum) {
+    const simdi = Date.now();
+    const BEKLEME_SURESI_MS = 5 * 60 * 1000;
+
+    for (const sip of adaylar) {
       if (
-        sip.kurye_id && 
-        sip.asama === 'kurye_geliyor' && 
-        !sip.kurye_teslim_aldi_mi && 
-        sip.kurye_alis_zamani && 
+        sip.kurye_id &&
+        sip.asama === 'kurye_geliyor' &&
+        !sip.kurye_teslim_aldi_mi &&
+        sip.kurye_alis_zamani &&
         simdi - sip.kurye_alis_zamani > BEKLEME_SURESI_MS
       ) {
         const guncelVeri = {
@@ -259,44 +297,57 @@ export async function kuryePinDogrulaVeTeslimEt(
       return { basarili: false, mesaj: 'Lütfen müşterinin 4 haneli teslimat PIN kodunu giriniz.' };
     }
 
-    const tumSiparisler = await koleksiyonGetir<any>('siparisler');
-    const eslesenler = tumSiparisler.filter(
-      (s: any) => (s.siparisKodu === siparisKodu || s.id === siparisKodu || s.siparis_kodu === siparisKodu)
-    );
+    const eslesenler = await siparisiHedefliBul(siparisKodu);
 
     const yerelListe = yerelSiparisleriGetir();
     const yerelSiparis = yerelListe.find(
-      (s: any) => (s.siparisKodu === siparisKodu || s.id === siparisKodu || s.siparis_kodu === siparisKodu)
+      (s: any) => s.siparisKodu === siparisKodu || s.id === siparisKodu || s.siparis_kodu === siparisKodu
     );
 
-    let siparis = eslesenler.find(s => s.pinKodu || s.pin_kodu || s.teslimat_kodu || s.pin) || eslesenler[0] || yerelSiparis;
+    const siparis =
+      eslesenler.find((s) => s.pinKodu || s.pin_kodu || s.teslimat_kodu || s.pin) ||
+      eslesenler[0] ||
+      yerelSiparis;
 
     if (!siparis) {
       return { basarili: false, mesaj: 'Sipariş kaydı bulunamadı.' };
     }
 
     const gercekPin = String(
-      siparis.pinKodu || 
-      siparis.pin_kodu || 
-      siparis.teslimat_kodu || 
-      siparis.pin || 
-      (yerelSiparis && (yerelSiparis.pinKodu || (yerelSiparis as any).pin_kodu || (yerelSiparis as any).teslimat_kodu)) ||
-      ''
+      siparis.pinKodu ||
+        siparis.pin_kodu ||
+        siparis.teslimat_kodu ||
+        siparis.pin ||
+        (yerelSiparis &&
+          (yerelSiparis.pinKodu || (yerelSiparis as any).pin_kodu || (yerelSiparis as any).teslimat_kodu)) ||
+        ''
     ).trim();
 
-    const hedefSiparisKodu = String(siparis.siparisKodu || siparis.siparis_kodu || siparis.id || siparisKodu).trim().toUpperCase();
-    
+    const hedefSiparisKodu = String(
+      siparis.siparisKodu || siparis.siparis_kodu || siparis.id || siparisKodu
+    )
+      .trim()
+      .toUpperCase();
+
     const pinGecerli = gercekPin !== '' && gercekPin === girilenTemiz;
-    const qrGecerli = gercekPin !== '' && 
-      girilenTemiz.length >= 4 && 
-      (girilenTemiz.toUpperCase().includes(hedefSiparisKodu) || girilenTemiz.toUpperCase().startsWith('AFYON-TESLIMAT-')) && 
+    const qrGecerli =
+      gercekPin !== '' &&
+      girilenTemiz.length >= 4 &&
+      (girilenTemiz.toUpperCase().includes(hedefSiparisKodu) ||
+        girilenTemiz.toUpperCase().startsWith('AFYON-TESLIMAT-')) &&
       girilenTemiz.includes(gercekPin);
 
     if (!pinGecerli && !qrGecerli) {
       if (girilenTemiz.length > 4) {
-        return { basarili: false, mesaj: 'Geçersiz QR kodu! Bu QR bu siparişe ait değil. Lütfen müşterinin ekranındaki doğru teslimat QR kodunu okutunuz.' };
+        return {
+          basarili: false,
+          mesaj: 'Geçersiz QR kodu! Bu QR bu siparişe ait değil. Lütfen müşterinin ekranındaki doğru teslimat QR kodunu okutunuz.'
+        };
       }
-      return { basarili: false, mesaj: 'Hatalı PIN kodu! Lütfen müşterinin ekranındaki 4 haneli PIN kodunu kontrol ediniz.' };
+      return {
+        basarili: false,
+        mesaj: 'Hatalı PIN kodu! Lütfen müşterinin ekranındaki 4 haneli PIN kodunu kontrol ediniz.'
+      };
     }
 
     const oncekiDurum = String(siparis.durum || siparis.asama || '');

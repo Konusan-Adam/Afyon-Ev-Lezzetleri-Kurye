@@ -3,16 +3,22 @@ import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { zamanDamgasiRotasiOlustur } from './server/ZamanDamgasi/zamanDamgasiRotasi';
+import { gorselYuklemeRotasiOlustur } from './server/GorselYukleme/gorselYuklemeRotasi';
 
 const APK_CIKTI_DIZIN = path.resolve(process.cwd(), 'android', 'cikti');
 const APK_DOSYA_YOLU = path.join(APK_CIKTI_DIZIN, 'afyon-kurye.apk');
 const APK_META_YOLU = path.join(APK_CIKTI_DIZIN, 'apk-meta.json');
+const YEREL_UPLOADS_DIZIN = path.resolve(process.cwd(), 'public', 'uploads');
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
   app.set('trust proxy', true);
+  // Görsel yükleme rotası kendi 6mb JSON sınırını kullanır
+  app.use('/api/gorsel-yukle', gorselYuklemeRotasiOlustur());
+  app.use('/uploads', express.static(YEREL_UPLOADS_DIZIN));
+
   app.use(express.json({ limit: '256kb' }));
 
   // Health and ping routes

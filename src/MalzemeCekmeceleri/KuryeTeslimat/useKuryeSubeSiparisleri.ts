@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
 import { kuryeZiliCal } from './KuryeZilServisi';
@@ -10,7 +10,7 @@ import {
   subeSiparisiTeslimEt,
   subeSiparisStokIadeEtTransaction
 } from './SubeSiparisServisi';
-import { guvenliKoleksiyonDinle, guvenliKoleksiyonGetir } from './GuvenliFirestoreYardimcisi';
+import { guvenliSorguDinle } from './GuvenliFirestoreYardimcisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
 function yetkiHatasiMi(hata: unknown): boolean {
@@ -60,7 +60,8 @@ export const useKuryeSubeSiparisleri = (
     const havuzSorgusu = query(
       subeSiparisKoleksiyonu,
       where('teslimat_tipi', '==', 'teslimat'),
-      where('durum', '==', 'teslime_hazir')
+      where('durum', '==', 'teslime_hazir'),
+      limit(30)
     );
 
     const havuzAboneligi = onSnapshot(
@@ -97,15 +98,24 @@ export const useKuryeSubeSiparisleri = (
       }
     );
 
-    // 2. Kuryenin aktif görevleri: kurye_id == aktifKuryeId ve durum in ['teslime_hazir', 'yolda']
+    // 2. Kuryenin aktif ve tamamlanan şube görevleri
     let aktifGorevAboneligi = () => {};
     let teslimEdilenAboneligi = () => {};
+    let tamamlananAboneligi = () => {};
+
+    const tamamlananSubeFiltrele = (liste: any[]) =>
+      liste.filter(
+        (s) =>
+          s?.kurye_id === kuryeId &&
+          (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
+      ) as SubeSiparisi[];
 
     if (kuryeId) {
       const aktifGorevSorgusu = query(
         subeSiparisKoleksiyonu,
         where('kurye_id', '==', kuryeId),
-        where('durum', 'in', ['teslime_hazir', 'yolda'])
+        where('durum', 'in', ['teslime_hazir', 'yolda']),
+        limit(30)
       );
 
       aktifGorevAboneligi = onSnapshot(
@@ -128,7 +138,8 @@ export const useKuryeSubeSiparisleri = (
       const teslimEdilenSorgusu = query(
         subeSiparisKoleksiyonu,
         where('kurye_id', '==', kuryeId),
-        where('durum', '==', 'teslim_edildi')
+        where('durum', '==', 'teslim_edildi'),
+        limit(40)
       );
 
       teslimEdilenAboneligi = onSnapshot(
@@ -147,24 +158,22 @@ export const useKuryeSubeSiparisleri = (
           console.warn('Teslim edilen şube siparişleri dinleme hatası:', hata);
         }
       );
+
+      tamamlananAboneligi = guvenliSorguDinle<any>(
+        'tamamlanan_siparisler',
+        [where('kurye_id', '==', kuryeId), limit(40)],
+        (liste) => {
+          setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
+        }
+      );
     }
 
-    const tamamlananSubeFiltrele = (liste: any[]) =>
-      liste.filter(
-        (s) =>
-          s?.kurye_id === kuryeId &&
-          (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
-      ) as SubeSiparisi[];
-
-    guvenliKoleksiyonGetir<any>('tamamlanan_siparisler').then((liste) => {
-      setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
-    });
-    const tamamlananAboneligi = guvenliKoleksiyonDinle<any>('tamamlanan_siparisler', (liste) => {
-      setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
-    });
-
-    // 3. İptal & Stok İadesi Senkronizasyonu: durum == 'iptal' ve stok_iade_edildi_mi != true
-    const iptalSorgusu = query(subeSiparisKoleksiyonu, where('durum', '==', 'iptal'));
+    // 3. İptal & Stok İadesi Senkronizasyonu
+    const iptalSorgusu = query(
+      subeSiparisKoleksiyonu,
+      where('durum', '==', 'iptal'),
+      limit(20)
+    );
     const iptalAboneligi = onSnapshot(
       iptalSorgusu,
       (snap) => {
@@ -242,14 +251,23 @@ export const useKuryeSubeSiparisleri = (
     return await subeSiparisiTeslimAl(siparisId, kuryeId, kuryeAdi, kuryeTelefon, girilenPin);
   };
 
-  const teslimEt = async (siparisId: string) => {
-    const siparis = aktifSubeSiparisleri.find((s) => s.id === siparisId);
-    return await subeSiparisiTeslimEt(siparisId, {
-      siparisKodu: siparis?.siparis_kodu || siparisId,
+  const teslimEt = async (
+    siparisId: string,
+    girilenPin?: string,
+    dogrulamaYontemi?: 'pin' | 'qr'
+  ) => {
+    const siparis = aktifSubeSiparisleri.find(
+      (s) => s.id === siparisId || s.siparis_kodu === siparisId
+    );
+    const hedefId = siparis?.id || siparisId;
+    return await subeSiparisiTeslimEt(hedefId, {
+      siparisKodu: siparis?.siparis_kodu || hedefId,
       kuryeId,
       kuryeAdi,
       kuryeTelefon,
-      tutar: Number(siparis?.toplam_tutar ?? 0)
+      tutar: Number(siparis?.toplam_tutar ?? 0),
+      girilenPin,
+      dogrulamaYontemi
     });
   };
 

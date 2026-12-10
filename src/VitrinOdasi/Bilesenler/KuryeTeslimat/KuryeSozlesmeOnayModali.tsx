@@ -55,8 +55,7 @@ export const KuryeSozlesmeOnayModali: React.FC<KuryeSozlesmeOnayModaliProps> = (
     ]
   );
 
-  const metniAcVeOkunduSay = (tur: string) => {
-    setOkunanSozlesmeler((onceki) => ({ ...onceki, [tur]: true }));
+  const metniAcVeKapat = (tur: string) => {
     setAcikMetinTuru((mevcut) => (mevcut === tur ? null : tur));
   };
 
@@ -156,41 +155,75 @@ export const KuryeSozlesmeOnayModali: React.FC<KuryeSozlesmeOnayModaliProps> = (
                       </span>
                       <button
                         type="button"
-                        onClick={() => metniAcVeOkunduSay(sozlesme.tur)}
+                        onClick={() => metniAcVeKapat(sozlesme.tur)}
                         className="px-2.5 py-1 rounded-lg bg-[#2A0E33] hover:bg-[#3A1447] text-amber-300 font-bold text-[10px] border border-[#562163] cursor-pointer"
                       >
-                        {acik ? 'Gizle' : okundu ? 'Tekrar Oku ✓' : 'Metni Oku'}
+                        {acik ? 'Kapat' : okundu ? 'Tekrar İncele ✓' : 'Metni Oku'}
                       </button>
                     </div>
                   </div>
 
                   {acik && (
-                    <pre className="whitespace-pre-wrap font-sans text-[11px] text-purple-100/85 max-h-44 overflow-y-auto leading-relaxed bg-black/30 p-3 rounded-xl border border-purple-950">
-                      {sozlesme.icerik}
-                    </pre>
+                    <div className="space-y-1.5">
+                      <pre
+                        onScroll={(e) => {
+                          const el = e.currentTarget;
+                          if (el.scrollTop + el.clientHeight >= el.scrollHeight - 25) {
+                            setOkunanSozlesmeler((onceki) => ({ ...onceki, [sozlesme.tur]: true }));
+                          }
+                        }}
+                        ref={(el) => {
+                          if (el && !okunanSozlesmeler[sozlesme.tur]) {
+                            if (el.scrollHeight <= el.clientHeight + 25) {
+                              setOkunanSozlesmeler((onceki) => ({ ...onceki, [sozlesme.tur]: true }));
+                            }
+                          }
+                        }}
+                        className="whitespace-pre-wrap font-sans text-[11px] text-purple-100/85 max-h-44 overflow-y-auto leading-relaxed bg-black/30 p-3 rounded-xl border border-purple-950 select-text"
+                      >
+                        {sozlesme.icerik}
+                      </pre>
+                      {!okundu && (
+                        <div className="text-[10px] text-amber-300 font-semibold flex items-center gap-1 animate-pulse">
+                          <span>↓</span> Onay kutucuğunun açılması için metni sonuna kadar kaydırınız
+                        </div>
+                      )}
+                      {okundu && (
+                        <div className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                          <span>✓</span> Metin sonuna kadar incelendi
+                        </div>
+                      )}
+                    </div>
                   )}
 
-                  <label className="flex items-start gap-2 cursor-pointer pt-1 text-white font-semibold">
+                  <label
+                    className={`flex items-start gap-2 pt-1 font-semibold transition-colors ${
+                      okundu ? 'cursor-pointer text-white' : 'cursor-not-allowed text-purple-300/40'
+                    }`}
+                  >
                     <input
                       type="checkbox"
+                      disabled={!okundu}
                       checked={onayli}
                       onChange={(e) => {
-                        if (!okundu) {
-                          metniAcVeOkunduSay(sozlesme.tur);
-                          return;
-                        }
+                        if (!okundu) return;
                         setOnaylananSozlesmeler((onceki) => ({
                           ...onceki,
                           [sozlesme.tur]: e.target.checked
                         }));
                       }}
-                      className="accent-amber-500 w-4 h-4 mt-0.5 rounded shrink-0"
+                      className="accent-amber-500 w-4 h-4 mt-0.5 rounded shrink-0 disabled:opacity-40"
                     />
                     <span>
                       {sozlesme.kisaBaslik || sozlesme.baslik} metnini okudum, kabul ediyorum.{' '}
                       <span className="text-[10px] text-amber-300">
                         {sozlesme.zorunluMu !== false ? '(Zorunlu)' : '(İsteğe Bağlı)'}
                       </span>
+                      {!okundu && (
+                        <span className="block text-[10px] text-amber-400/90 font-normal mt-0.5">
+                          (Önce &quot;Metni Oku&quot; butonuna basıp metni sonuna kadar kaydırınız)
+                        </span>
+                      )}
                     </span>
                   </label>
                 </div>

@@ -25,6 +25,10 @@ import { KuryeZilAyarModali } from '../Bilesenler/KuryeTeslimat/KuryeZilAyarModa
 import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/KuryeAltMenu';
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
+import {
+  kuryeDurumunuFirebaseKaydet,
+  kuryeKonumunuPasifYap
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKonumGonderici';
 import { useKuryeBildirimleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeBildirimleri';
 import { KuryeYeniPaketUyarisi } from '../Bilesenler/KuryeTeslimat/KuryeYeniPaketUyarisi';
 import { TezgahBildirimCubugu } from '../Bilesenler/TezgahBildirimCubugu';
@@ -44,10 +48,17 @@ import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat
 
 export const KuryePaneli: React.FC = () => {
   const { aktifKullanici, cikisYap } = kullaniciHafizasiKullan();
-  const [gorevde, setGorevde] = useState(true);
+  const [gorevde, setGorevde] = useState<boolean>(() => {
+    const kullaniciVeri = aktifKullanici as any;
+    if (kullaniciVeri?.gorevde_mi === false) return false;
+    if (kullaniciVeri?.durum === 'molada' || kullaniciVeri?.durum === 'cevrimdisi') return false;
+    return true;
+  });
   const [aktifSekme, setAktifSekme] = useState<KuryeSekmeTipi>('aktif_paketler');
   const [qrTaramaAcik, setQrTaramaAcik] = useState(false);
   const [seciliSiparisKodu, setSeciliSiparisKodu] = useState('');
+  const [seciliQrHedefId, setSeciliQrHedefId] = useState('');
+  const [seciliQrTipi, setSeciliQrTipi] = useState<'mutfak' | 'sube'>('mutfak');
   const [haritaPaket, setHaritaPaket] = useState<any | null>(null);
   const [sozlesmeModaliAcik, setSozlesmeModaliAcik] = useState(false);
   const [zilModaliAcik, setZilModaliAcik] = useState(false);
@@ -199,10 +210,33 @@ export const KuryePaneli: React.FC = () => {
     return sonuc;
   };
 
-  const subeTeslimEtVeBildir = async (siparisId: string) => {
-    const sonuc = await subeTeslimEt(siparisId);
+  const subeTeslimEtVeBildir = async (
+    siparisId: string,
+    girilenPin?: string,
+    dogrulamaYontemi?: 'pin' | 'qr'
+  ) => {
+    const sonuc = await subeTeslimEt(siparisId, girilenPin, dogrulamaYontemi);
     mesajGoster(sonuc.mesaj);
     return sonuc;
+  };
+
+  const gorevDurumunuDegistir = async () => {
+    const yeniGorevde = !gorevde;
+    setGorevde(yeniGorevde);
+    mesajGoster(
+      yeniGorevde
+        ? 'Görev moduna geçildi. GPS ve paket alımı aktif.'
+        : 'Molaya geçildi. GPS yayını duraklatıldı.'
+    );
+    await kuryeDurumunuFirebaseKaydet(kuryeId, yeniGorevde);
+  };
+
+  const guvenliCikisYap = async () => {
+    kuryeZiliSustur();
+    androidOturumKapat();
+    await kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi');
+    await kuryeDurumunuFirebaseKaydet(kuryeId, false);
+    cikisYap();
   };
 
   return (
@@ -255,7 +289,7 @@ export const KuryePaneli: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setGorevde(!gorevde)}
+              onClick={gorevDurumunuDegistir}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
                 gorevde
                   ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50'
@@ -311,11 +345,7 @@ export const KuryePaneli: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => {
-                  kuryeZiliSustur();
-                  androidOturumKapat();
-                  cikisYap();
-                }}
+                onClick={guvenliCikisYap}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/60 text-rose-300 text-xs font-bold transition-all cursor-pointer"
                 title="Güvenli Çıkış Yap"
               >
@@ -403,9 +433,7 @@ export const KuryePaneli: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setMobilMenuAcik(false);
-                      kuryeZiliSustur();
-                      androidOturumKapat();
-                      cikisYap();
+                      guvenliCikisYap();
                     }}
                     className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 text-xs font-bold cursor-pointer transition-all"
                   >
@@ -490,6 +518,12 @@ export const KuryePaneli: React.FC = () => {
                     onKabulEt={subeKabulEtVeBildir}
                     onTeslimAl={subeTeslimAlVeBildir}
                     onTeslimEt={subeTeslimEtVeBildir}
+                    onQrAc={(id, kod) => {
+                      setSeciliQrTipi('sube');
+                      setSeciliQrHedefId(id);
+                      setSeciliSiparisKodu(kod);
+                      setQrTaramaAcik(true);
+                    }}
                     onHaritaAc={(s) => setHaritaPaket(s)}
                   />
                 ))}
@@ -507,6 +541,8 @@ export const KuryePaneli: React.FC = () => {
                     onTeslimEt={teslimEtVeBildir}
                     onPaketiIptalEt={paketIptalEtVeBildir}
                     onQrAc={(kod: string) => {
+                      setSeciliQrTipi('mutfak');
+                      setSeciliQrHedefId(kod);
                       setSeciliSiparisKodu(kod);
                       setQrTaramaAcik(true);
                     }}
@@ -590,12 +626,19 @@ export const KuryePaneli: React.FC = () => {
         teslimEdilenSayisi={tumTeslimEdilenler.length}
       />
 
-      {/* Kurye QR & PIN Doğrulama Modalı (Dinamik Sipariş Kodu ile) */}
+      {/* Kurye QR & PIN Doğrulama Modalı (Mutfak ve Şube Siparişleri İçin) */}
       {qrTaramaAcik && (
         <KuryeQrTarayiciModali
           siparisKodu={seciliSiparisKodu}
           onKapat={() => setQrTaramaAcik(false)}
           onTeslimatTamamlandi={async (kod: string, pin: string, dogrulamaYontemi?: 'pin' | 'qr') => {
+            if (seciliQrTipi === 'sube') {
+              return await subeTeslimEtVeBildir(
+                seciliQrHedefId || kod,
+                pin,
+                dogrulamaYontemi
+              );
+            }
             return await teslimEtVeBildir(kod, pin, dogrulamaYontemi);
           }}
         />

@@ -33,15 +33,16 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   aktifKullanici,
   teslimEdilenler = []
 }) => {
-  const { talepler, yeniTalepOlustur } = useCanliHakedisTalepleri();
+  const { talepler, yeniTalepOlustur } = useCanliHakedisTalepleri(kuryeId);
   const { ayarlar: kuryeAyarlari } = useKuryeAyarlari();
   const { kuryeHareketleri, canliKullaniciVerisi } = useKuryeHakedisHareketleri(kuryeId);
 
   const guncelKullanici = canliKullaniciVerisi || aktifKullanici;
 
   // IBAN Bilgileri (Kuryenin kendi profili veya boş)
-  const [hesapSahibi, setHesapSahibi] = useState(guncelKullanici?.ad_soyad || kuryeAdi || '');
+  const [hesapSahibi, setHesapSahibi] = useState(guncelKullanici?.hesap_sahibi || guncelKullanici?.ad_soyad || kuryeAdi || '');
   const [bankaAdi, setBankaAdi] = useState(guncelKullanici?.banka_adi || 'Ziraat Bankası');
+  const [bankaSubesi, setBankaSubesi] = useState(guncelKullanici?.banka_subesi || '');
   const [iban, setIban] = useState(guncelKullanici?.iban || '');
   const [ibanDuzenlemeModu, setIbanDuzenlemeModu] = useState(!guncelKullanici?.iban);
 
@@ -135,6 +136,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
         await belgeKaydet('kullanicilar', kuryeId, {
           iban: iban.trim(),
           banka_adi: bankaAdi.trim(),
+          banka_subesi: bankaSubesi.trim(),
           hesap_sahibi: hesapSahibi.trim()
         });
       } catch (err) {
@@ -177,9 +179,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       iban: iban.trim(),
       hesap_sahibi: hesapSahibi.trim(),
       banka_adi: bankaAdi.trim(),
+      ...(bankaSubesi.trim() ? { banka_subesi: bankaSubesi.trim() } : {}),
       talep_tarihi: new Date().toLocaleString('tr-TR'),
       durum: 'beklemede'
-    });
+    } as any);
 
     setCekimTutari('');
     setIslemBasarili(true);
@@ -310,7 +313,9 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                     <label className="text-purple-200/75 block text-[10px] mb-1">Şube</label>
                     <input
                       type="text"
-                      defaultValue="Afyon Anıt Şubesi"
+                      value={bankaSubesi}
+                      onChange={(e) => setBankaSubesi(e.target.value)}
+                      placeholder="Örn: Afyon Anıt Şubesi"
                       className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 text-white outline-none focus:border-emerald-400"
                     />
                   </div>
@@ -333,8 +338,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                   <span className="font-bold text-white">{hesapSahibi}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-purple-200/75">Banka:</span>
-                  <span className="font-semibold text-purple-200">{bankaAdi}</span>
+                  <span className="text-purple-200/75">Banka / Şube:</span>
+                  <span className="font-semibold text-purple-200">
+                    {bankaAdi}{bankaSubesi.trim() ? ` • ${bankaSubesi.trim()}` : ''}
+                  </span>
                 </div>
                 <div className="pt-1.5 border-t border-purple-900/40 flex items-center justify-between text-xs">
                   <span className="text-purple-200/75">IBAN:</span>

@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
+import { limit, where } from 'firebase/firestore';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 import { kuryeZiliCal, kuryeZiliSustur } from './KuryeZilServisi';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
+import { guvenliSorguDinle } from './GuvenliFirestoreYardimcisi';
 
 export interface YeniPaketBildirimi {
   id: string;
@@ -17,20 +18,18 @@ export function useKuryeBildirimleri(kuryeId: string) {
   const [yeniPaketUyarisi, setYeniPaketUyarisi] = useState<YeniPaketBildirimi | null>(null);
   const bilinenPaketIdleri = useRef<Set<string>>(new Set());
   const ilkYukleme = useRef<boolean>(true);
-  const tekrarZiliRef = useRef<any>(null);
+  const tekrarZiliRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const yeniPaketBildir = (paket: any) => {
     const kod = paket.siparis_kodu || paket.siparisKodu || paket.id;
     const tutar = Number(paket.toplam_tutar || paket.tutar || 0);
     const adres = paket.teslimat_adresi_metni || paket.teslimatAdresiMetni || 'Afyonkarahisar İçi';
 
-    // Ses ve korna çal
     kuryeZiliCal(
       'Yeni Paket Dağıtıma Hazır! 🛵',
       `#${kod} nolu paket mutfaktan çıktı. ${adres} teslimatı için kurye bekleniyor!`
     );
 
-    // Ekranda canlı flaş uyarı göster
     setYeniPaketUyarisi({
       id: paket.id || kod,
       siparisKodu: kod,
@@ -39,7 +38,6 @@ export function useKuryeBildirimleri(kuryeId: string) {
       zaman: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
     });
 
-    // Kurye teslim alana kadar her 15 saniyede bir hafifçe ikaz et
     if (tekrarZiliRef.current) clearInterval(tekrarZiliRef.current);
     tekrarZiliRef.current = setInterval(() => {
       kuryeZiliCal(
@@ -59,9 +57,9 @@ export function useKuryeBildirimleri(kuryeId: string) {
   };
 
   useEffect(() => {
-    const bilinenTeslimler = new Set<string>();
+    ilkYukleme.current = true;
+    bilinenPaketIdleri.current.clear();
 
-    // 1. Yerel Olay Dinleyicisi
     const durumDinle = (e: any) => {
       const detay = e.detail;
       if (!detay) return;
@@ -75,49 +73,34 @@ export function useKuryeBildirimleri(kuryeId: string) {
 
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
 
-    // 2. Canlı Firebase Dinleyicisi
+    // Sadece durum == 'paketlendi' olan en fazla 25 siparişi dinler (tüm koleksiyonu taramaz)
     let abonelikDurdur = () => {};
     if (canliFirebaseAktifMi()) {
-      abonelikDurdur = koleksiyonuCanliDinle<any>('siparisler', (liste) => {
-        if (!Array.isArray(liste)) return;
+      abonelikDurdur = guvenliSorguDinle<any>(
+        'siparisler',
+        [where('durum', '==', 'paketlendi'), limit(25)],
+        (liste) => {
+          if (!Array.isArray(liste)) return;
 
-        if (ilkYukleme.current) {
-          liste.forEach((s) => {
-            if (s.durum === 'paketlendi') {
+          if (ilkYukleme.current) {
+            liste.forEach((s) => {
               bilinenPaketIdleri.current.add(s.id);
-            }
-            if (s.durum === 'teslim_edildi' || s.asama === 'teslim_edildi') {
-              bilinenTeslimler.add(s.id);
-            }
-          });
-          ilkYukleme.current = false;
-          return;
-        }
-
-        // Teslim edilen paketler için kuryeye prim ve bildirim zili çal
-        liste.forEach((s) => {
-          const teslimMi = s.durum === 'teslim_edildi' || s.asama === 'teslim_edildi';
-          const benimMi = !s.kurye_id || s.kurye_id === kuryeId;
-          if (teslimMi && benimMi && !bilinenTeslimler.has(s.id)) {
-            bilinenTeslimler.add(s.id);
-            kuryeTeslimZiliCal(s.siparis_kodu || s.id);
+            });
+            ilkYukleme.current = false;
+            return;
           }
-        });
 
-        // Yeni paketlenen ve henüz sahipsiz olan siparişleri tespit et
-        const yeniHazirlar = liste.filter((s) => {
-          const hazirMi = s.durum === 'paketlendi' || s.asama === 'paketlendi';
-          const sahipsizMi = !s.kurye_id || s.kurye_id === '';
-          const dahaOnceBiliniyorMu = bilinenPaketIdleri.current.has(s.id);
+          const yeniHazirlar = liste.filter((s) => {
+            const sahipsizMi = !s.kurye_id || s.kurye_id === '';
+            return sahipsizMi && !bilinenPaketIdleri.current.has(s.id);
+          });
 
-          return hazirMi && sahipsizMi && !dahaOnceBiliniyorMu;
-        });
-
-        if (yeniHazirlar.length > 0) {
-          yeniHazirlar.forEach((s) => bilinenPaketIdleri.current.add(s.id));
-          yeniPaketBildir(yeniHazirlar[0]);
+          if (yeniHazirlar.length > 0) {
+            yeniHazirlar.forEach((s) => bilinenPaketIdleri.current.add(s.id));
+            yeniPaketBildir(yeniHazirlar[0]);
+          }
         }
-      });
+      );
     }
 
     return () => {
@@ -134,4 +117,3 @@ export function useKuryeBildirimleri(kuryeId: string) {
     uyariKapat
   };
 }
-

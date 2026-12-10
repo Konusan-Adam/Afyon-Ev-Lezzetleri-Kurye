@@ -247,7 +247,8 @@ export async function subeSiparisiTeslimAl(
 
 /**
  * 3. Kurye siparişi müşteriye teslim ettiğinde:
- *    `sube_siparisleri/{siparisId}` üzerinde `{ durum: 'teslim_edildi' }` günceller.
+ *    Siparişte `pin_kodu` / `teslimat_kodu` tanımlıysa PIN/QR doğrulaması yapar,
+ *    ardından `sube_siparisleri/{siparisId}` üzerinde `{ durum: 'teslim_edildi' }` günceller.
  */
 export async function subeSiparisiTeslimEt(
   siparisId: string,
@@ -257,6 +258,8 @@ export async function subeSiparisiTeslimEt(
     kuryeAdi?: string;
     kuryeTelefon?: string;
     tutar?: number;
+    girilenPin?: string;
+    dogrulamaYontemi?: 'pin' | 'qr';
   }
 ): Promise<{ basarili: boolean; mesaj: string }> {
   if (!canliFirebaseAktifMi()) {
@@ -278,11 +281,61 @@ export async function subeSiparisiTeslimEt(
           kurye_telefon: ekBilgi?.kuryeTelefon || ''
         };
 
+    const gercekPin = String(
+      mevcutVeri.pin_kodu ??
+        mevcutVeri.pinKodu ??
+        mevcutVeri.teslimat_kodu ??
+        mevcutVeri.pin ??
+        ''
+    ).trim();
+
+    const girilenTemiz = String(ekBilgi?.girilenPin || '').trim();
+    const hedefSiparisKodu = String(
+      mevcutVeri.siparis_kodu || ekBilgi?.siparisKodu || siparisId
+    )
+      .trim()
+      .toUpperCase();
+
+    let dogrulamaYontemi: 'pin' | 'qr' = ekBilgi?.dogrulamaYontemi || 'pin';
+
+    if (gercekPin !== '') {
+      if (!girilenTemiz) {
+        return {
+          basarili: false,
+          mesaj: 'Lütfen müşterinin teslimat PIN kodunu giriniz veya QR kodunu okutunuz.'
+        };
+      }
+
+      const pinGecerli = gercekPin === girilenTemiz;
+      const qrGecerli =
+        girilenTemiz.length >= 4 &&
+        (girilenTemiz.toUpperCase().includes(hedefSiparisKodu) ||
+          girilenTemiz.toUpperCase().startsWith('AFYON-TESLIMAT-')) &&
+        girilenTemiz.includes(gercekPin);
+
+      if (!pinGecerli && !qrGecerli) {
+        if (girilenTemiz.length > 4) {
+          return {
+            basarili: false,
+            mesaj: 'Geçersiz QR kodu! Bu QR bu şube siparişine ait değil.'
+          };
+        }
+        return {
+          basarili: false,
+          mesaj: 'Hatalı PIN kodu! Lütfen müşterinin teslimat PIN kodunu kontrol ediniz.'
+        };
+      }
+
+      if (!ekBilgi?.dogrulamaYontemi) {
+        dogrulamaYontemi = qrGecerli && !pinGecerli ? 'qr' : 'pin';
+      }
+    }
+
     const oncekiDurum = String(mevcutVeri.durum || '');
     const { ayrilmis } = await tamamlananSiparisVeHakedisKaydet({
       siparis: mevcutVeri,
       kaynakKoleksiyon: 'sube_siparisleri',
-      dogrulamaYontemi: 'pin',
+      dogrulamaYontemi,
       oncekiDurum,
       kuryeId: ekBilgi?.kuryeId || mevcutVeri.kurye_id || '',
       kuryeAdi: ekBilgi?.kuryeAdi || mevcutVeri.kurye_adi || '',
@@ -292,6 +345,7 @@ export async function subeSiparisiTeslimEt(
     await updateDoc(siparisRef, {
       durum: 'teslim_edildi',
       teslim_tarihi: new Date().toISOString(),
+      dogrulama_yontemi: dogrulamaYontemi,
       toplam_tutar: ayrilmis.toplamTutar,
       urun_tutari: ayrilmis.urunTutari,
       teslimat_ucreti: ayrilmis.teslimatUcreti,
@@ -321,7 +375,7 @@ export async function subeSiparisiTeslimEt(
       kullaniciTelefon: ekBilgi?.kuryeTelefon || '',
       kullaniciAdSoyad: ekBilgi?.kuryeAdi || '',
       ekDetay: {
-        dogrulamaYontemi: 'pin',
+        dogrulamaYontemi,
         kuryeId: ekBilgi?.kuryeId || '',
         tutar: ayrilmis.toplamTutar,
         urunTutari: ayrilmis.urunTutari,

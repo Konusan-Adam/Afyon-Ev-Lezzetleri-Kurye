@@ -6,6 +6,7 @@ import {
   MapPin,
   Navigation,
   Phone,
+  QrCode,
   Store
 } from 'lucide-react';
 import { SubeSiparisi } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/SubeSiparisServisi';
@@ -18,7 +19,12 @@ export interface SubeSiparisKartiProps {
     siparisId: string,
     girilenPin?: string
   ) => Promise<{ basarili: boolean; mesaj: string }>;
-  onTeslimEt: (siparisId: string) => Promise<{ basarili: boolean; mesaj: string }>;
+  onTeslimEt: (
+    siparisId: string,
+    girilenPin?: string,
+    dogrulamaYontemi?: 'pin' | 'qr'
+  ) => Promise<{ basarili: boolean; mesaj: string }>;
+  onQrAc?: (siparisId: string, siparisKodu: string) => void;
   onHaritaAc: (siparis: SubeSiparisi) => void;
 }
 
@@ -28,9 +34,11 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
   onKabulEt,
   onTeslimAl,
   onTeslimEt,
+  onQrAc,
   onHaritaAc
 }) => {
   const [pinGirdisi, setPinGirdisi] = useState('');
+  const [musteriPinGirdisi, setMusteriPinGirdisi] = useState('');
   const [islemde, setIslemde] = useState(false);
   const [hataMesaji, setHataMesaji] = useState('');
 
@@ -39,9 +47,12 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
   const musteriAdi = siparis.musteri_adi || 'Müşteri';
   const musteriTelefon = siparis.musteri_telefon || '';
   const teslimatAdresi = siparis.teslimat_adresi_metni || 'Adres belirtilmedi';
-  const pinKodu = siparis.pin_kodu !== undefined && siparis.pin_kodu !== null
-    ? String(siparis.pin_kodu)
-    : '';
+  const hamPin =
+    siparis.pin_kodu ??
+    (siparis as any).pinKodu ??
+    (siparis as any).teslimat_kodu ??
+    (siparis as any).pin;
+  const pinKodu = hamPin !== undefined && hamPin !== null ? String(hamPin).trim() : '';
   const durum = (siparis.durum || '').toLowerCase();
   const benimUzerimde = siparis.kurye_id === kuryeId;
   const yoldaMi = durum === 'yolda';
@@ -75,13 +86,20 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
     }
   };
 
-  const handleTeslimEt = async () => {
+  const handleTeslimEt = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (pinKodu && !musteriPinGirdisi.trim()) {
+      setHataMesaji('Lütfen müşterinin teslimat PIN kodunu giriniz veya QR kodunu okutunuz.');
+      return;
+    }
     setIslemde(true);
     setHataMesaji('');
     try {
-      const sonuc = await onTeslimEt(siparis.id);
+      const sonuc = await onTeslimEt(siparis.id, musteriPinGirdisi.trim(), 'pin');
       if (!sonuc.basarili) {
         setHataMesaji(sonuc.mesaj);
+      } else {
+        setMusteriPinGirdisi('');
       }
     } finally {
       setIslemde(false);
@@ -115,10 +133,10 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {pinKodu && (
+          {pinKodu && !yoldaMi && (
             <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-mono font-bold text-xs flex items-center gap-1">
               <KeyRound className="w-3 h-3" />
-              <span>PIN: {pinKodu}</span>
+              <span>Şube PIN: {pinKodu}</span>
             </span>
           )}
           {typeof siparis.toplam_tutar === 'number' && siparis.toplam_tutar > 0 && (
@@ -190,7 +208,7 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
                 maxLength={8}
                 value={pinGirdisi}
                 onChange={(e) => setPinGirdisi(e.target.value)}
-                placeholder="İsteğe bağlı PIN doğrulama (boş bırakılabilir)"
+                placeholder="İsteğe bağlı şube PIN doğrulama"
                 className="w-full bg-[#120614] border border-purple-900 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400 font-mono tracking-wider"
               />
             </div>
@@ -204,8 +222,8 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
             </button>
           </form>
         ) : (
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2.5">
+            <div className={`grid ${onQrAc ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
               <button
                 type="button"
                 onClick={() => onHaritaAc(siparis)}
@@ -221,7 +239,7 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
                   className="py-2.5 px-3 rounded-xl bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-purple-100 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all text-center"
                 >
                   <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Müşteriyi Ara</span>
+                  <span>Ara</span>
                 </a>
               ) : (
                 <button
@@ -233,17 +251,51 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
                   <span>No Yok</span>
                 </button>
               )}
+
+              {onQrAc && (
+                <button
+                  type="button"
+                  onClick={() => onQrAc(siparis.id, siparisKodu)}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Tara</span>
+                </button>
+              )}
             </div>
 
-            <button
-              type="button"
-              disabled={islemde}
-              onClick={handleTeslimEt}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{islemde ? 'Tamamlanıyor...' : 'Müşteriye Teslim Et ✅'}</span>
-            </button>
+            {pinKodu ? (
+              <form onSubmit={handleTeslimEt} className="flex gap-2">
+                <div className="relative flex-1">
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={musteriPinGirdisi}
+                    onChange={(e) => setMusteriPinGirdisi(e.target.value)}
+                    placeholder="Müşteri PIN Kodu"
+                    className="w-full bg-[#120614] border border-purple-900 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400 font-mono tracking-wider"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={islemde}
+                  className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-all cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  {islemde ? 'Doğrulanıyor...' : 'Teslim Et ✅'}
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                disabled={islemde}
+                onClick={() => handleTeslimEt()}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{islemde ? 'Tamamlanıyor...' : 'Müşteriye Teslim Et ✅'}</span>
+              </button>
+            )}
           </div>
         )}
       </div>

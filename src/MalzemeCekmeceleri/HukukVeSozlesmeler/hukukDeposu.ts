@@ -1,4 +1,4 @@
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, limit, onSnapshot } from 'firebase/firestore';
 import {
   HukukiSozlesme,
   HukukiOnayLogu,
@@ -11,6 +11,7 @@ import {
   belgeKaydet,
   belgeSil
 } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { guvenliSorguGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
 
 const YEREL_LOGLAR_ANAHTARI = 'afyon_hukuki_onay_loglari_v2';
 const YEREL_CEREZ_ANAHTARI = 'afyon_cerez_tercihleri_v1';
@@ -88,14 +89,18 @@ export function sozlesmeEkranUygunMu(
         roller.includes('kuryeler') ||
         roller.includes('tumu') ||
         konum === 'kurye_basvuru' ||
-        konum === 'kurye'
+        konum === 'kurye' ||
+        konum === 'kurye_kayit'
       );
     }
     return (
       konum === 'kurye_basvuru' ||
       konum === 'kurye' ||
+      konum === 'kurye_kayit' ||
       konum === 'genel' ||
-      konum === 'tumu'
+      konum === 'tumu' ||
+      konum === 'hepsi' ||
+      (!konum && (tur.includes('kurye') || tur.includes('kvkk')))
     );
   }
 
@@ -173,9 +178,24 @@ export function sozlesmeleriCanliDinle(
         bellektekiSozlesmeler = {};
         geriCagirim([]);
         const mesaj = hata instanceof Error ? hata.message : String(hata);
-        console.warn('Firestore sozlesmeler dinleme hatası:', mesaj);
+        const kod = (hata as { code?: string })?.code || '';
+        console.warn('Firestore sozlesmeler dinleme hatası:', kod, mesaj);
         if (hataGeriCagirim) {
-          hataGeriCagirim('Firestore sözleşmeler koleksiyonu okunamadı.');
+          if (
+            kod === 'resource-exhausted' ||
+            mesaj.includes('Quota exceeded') ||
+            mesaj.includes('RESOURCE_EXHAUSTED')
+          ) {
+            hataGeriCagirim(
+              'Firestore günlük kullanım kotası doldu (Quota exceeded). Kota sıfırlandığında sözleşmeler otomatik yüklenecektir.'
+            );
+          } else if (kod === 'not-found' || mesaj.includes('NOT_FOUND') || mesaj.includes('does not exist')) {
+            hataGeriCagirim(
+              'Firestore veritabanı bulunamadı. Lütfen yapılandırılmış Firestore veritabanı kimliğini kontrol ediniz.'
+            );
+          } else {
+            hataGeriCagirim('Firestore sözleşmeler koleksiyonu okunamadı.');
+          }
         }
       }
     );
@@ -281,7 +301,7 @@ export const hukukiLoglariGetir = (): HukukiOnayLogu[] => {
 export const hukukiLoglariCanliGetir = async (): Promise<HukukiOnayLogu[]> => {
   if (canliFirebaseAktifMi()) {
     try {
-      const fbLoglar = await koleksiyonGetir<HukukiOnayLogu>('hukuki_onay_loglari');
+      const fbLoglar = await guvenliSorguGetir<HukukiOnayLogu>('hukuki_onay_loglari', [limit(60)]);
       if (fbLoglar && fbLoglar.length > 0) {
         fbLoglar.sort((a, b) => (b.kimlik > a.kimlik ? 1 : -1));
         localStorage.setItem(YEREL_LOGLAR_ANAHTARI, JSON.stringify(fbLoglar));

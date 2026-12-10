@@ -23,13 +23,10 @@ import { kullaniciHafizasiKullan } from '@/src/OrtakHavuz/KullaniciHafizasi';
 import {
   AFYON_ILCELERI,
   KURYE_ARAC_TIPLERI,
-  KURYE_FAALIYET_BELGESI_DURUMLARI,
   KURYE_GUVENLIK_SORULARI,
-  P1_YETKI_BELGESI_DURUMLARI,
   kuryeGuvenlikSorusuGetir,
   kuryeSifreSifirla
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
-import { KuryeResmiBelgeAlani } from '@/src/VitrinOdasi/Bilesenler/KuryeTeslimat/KuryeResmiBelgeAlani';
 import { hukukiSozlesmeleriGetir } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import { useCanliSozlesmeler } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/useCanliSozlesmeler';
 import {
@@ -90,15 +87,6 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [plaka, setPlaka] = useState('');
   const [ehliyetDurumu, setEhliyetDurumu] = useState<string>(EHLIYET_SECENEKLERI[0]);
   const [belgeBeyani, setBelgeBeyani] = useState<string>(BELGE_BEYAN_SECENEKLERI[0]);
-  const [p1BelgeDurumu, setP1BelgeDurumu] = useState<string>(P1_YETKI_BELGESI_DURUMLARI[0]);
-  const [p1BelgeNo, setP1BelgeNo] = useState('');
-  const [faaliyetBelgeDurumu, setFaaliyetBelgeDurumu] = useState<string>(
-    KURYE_FAALIYET_BELGESI_DURUMLARI[0]
-  );
-  const [faaliyetBelgeNo, setFaaliyetBelgeNo] = useState('');
-  const [p1BelgeGorselUrl, setP1BelgeGorselUrl] = useState('');
-  const [faaliyetBelgeGorselUrl, setFaaliyetBelgeGorselUrl] = useState('');
-  const [ehliyetGorselUrl, setEhliyetGorselUrl] = useState('');
 
   // Dinamik Firestore sözleşme okuma & onay durumları
   const [okunanSozlesmeler, setOkunanSozlesmeler] = useState<Record<string, boolean>>({});
@@ -200,7 +188,6 @@ export const KuryeGirisEkrani: React.FC = () => {
     !sozlesmelerYukleniyor &&
     !sozlesmeHatasi &&
     dinamikSozlesmeler.length > 0 &&
-    zorunluSozlesmeler.length > 0 &&
     zorunluSozlesmeler.every(
       (s) => Boolean(okunanSozlesmeler[s.tur]) && Boolean(onaylananSozlesmeler[s.tur])
     );
@@ -239,13 +226,6 @@ export const KuryeGirisEkrani: React.FC = () => {
       plaka: aracPlakaGerekli ? plaka : '',
       ehliyet_durumu: ehliyetDurumu,
       belge_beyani: belgeBeyani,
-      p1_belge_durumu: p1BelgeDurumu,
-      p1_belge_no: p1BelgeNo,
-      kurye_faaliyet_belge_durumu: faaliyetBelgeDurumu,
-      kurye_faaliyet_belge_no: faaliyetBelgeNo,
-      p1_belge_gorsel_url: p1BelgeGorselUrl,
-      faaliyet_belge_gorsel_url: faaliyetBelgeGorselUrl,
-      ehliyet_gorsel_url: ehliyetGorselUrl,
       onaylanan_sozlesmeler: onaylananListe
     });
 
@@ -265,11 +245,6 @@ export const KuryeGirisEkrani: React.FC = () => {
     setKayitSifre('');
     setKayitSifreTekrar('');
     setGuvenlikCevabi('');
-    setP1BelgeNo('');
-    setFaaliyetBelgeNo('');
-    setP1BelgeGorselUrl('');
-    setFaaliyetBelgeGorselUrl('');
-    setEhliyetGorselUrl('');
     setOkunanSozlesmeler({});
     setOnaylananSozlesmeler({});
   };
@@ -337,9 +312,39 @@ export const KuryeGirisEkrani: React.FC = () => {
     }
   };
 
+  const [sozlesmeSonunaGelindi, setSozlesmeSonunaGelindi] = useState(false);
+  const sozlesmeKaydirmaRef = useRef<HTMLDivElement | null>(null);
+
   const sozlesmeMetniniAc = (tur: string) => {
-    setOkunanSozlesmeler((onceki) => ({ ...onceki, [tur]: true }));
+    setSozlesmeSonunaGelindi(false);
     setOkunanSozlesmeTuru(tur);
+  };
+
+  useEffect(() => {
+    if (!okunanSozlesmeTuru) {
+      setSozlesmeSonunaGelindi(false);
+      return;
+    }
+    setSozlesmeSonunaGelindi(false);
+    const zamanlayici = window.setTimeout(() => {
+      const eleman = sozlesmeKaydirmaRef.current;
+      if (eleman) {
+        // Kaydırma çubuğu gerektirmeyecek kadar kısa metinlerde otomatik aktif et
+        if (eleman.scrollHeight <= eleman.clientHeight + 25) {
+          setSozlesmeSonunaGelindi(true);
+        } else {
+          eleman.scrollTop = 0;
+        }
+      }
+    }, 120);
+    return () => window.clearTimeout(zamanlayici);
+  }, [okunanSozlesmeTuru]);
+
+  const handleSozlesmeKaydirma = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 30) {
+      setSozlesmeSonunaGelindi(true);
+    }
   };
 
   const okunanSozlesme = okunanSozlesmeTuru
@@ -347,7 +352,7 @@ export const KuryeGirisEkrani: React.FC = () => {
     : null;
 
   const okunanSozlesmeyiOnayla = () => {
-    if (!okunanSozlesmeTuru) return;
+    if (!okunanSozlesmeTuru || !sozlesmeSonunaGelindi) return;
     const tur = okunanSozlesmeTuru;
     setOkunanSozlesmeler((onceki) => ({ ...onceki, [tur]: true }));
     setOnaylananSozlesmeler((onceki) => ({ ...onceki, [tur]: true }));
@@ -749,23 +754,6 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
               </div>
 
-              <KuryeResmiBelgeAlani
-                p1BelgeDurumu={p1BelgeDurumu}
-                onP1BelgeDurumuDegistir={setP1BelgeDurumu}
-                p1BelgeNo={p1BelgeNo}
-                onP1BelgeNoDegistir={setP1BelgeNo}
-                faaliyetBelgeDurumu={faaliyetBelgeDurumu}
-                onFaaliyetBelgeDurumuDegistir={setFaaliyetBelgeDurumu}
-                faaliyetBelgeNo={faaliyetBelgeNo}
-                onFaaliyetBelgeNoDegistir={setFaaliyetBelgeNo}
-                p1BelgeGorselUrl={p1BelgeGorselUrl}
-                onP1BelgeGorselUrlDegistir={setP1BelgeGorselUrl}
-                faaliyetBelgeGorselUrl={faaliyetBelgeGorselUrl}
-                onFaaliyetBelgeGorselUrlDegistir={setFaaliyetBelgeGorselUrl}
-                ehliyetGorselUrl={ehliyetGorselUrl}
-                onEhliyetGorselUrlDegistir={setEhliyetGorselUrl}
-              />
-
               {/* Dinamik Firestore Sözleşme Onayları + Oku Modalları */}
               <div className="p-4 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -1054,7 +1042,11 @@ export const KuryeGirisEkrani: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto">
+            <div
+              ref={sozlesmeKaydirmaRef}
+              onScroll={handleSozlesmeKaydirma}
+              className="p-5 overflow-y-auto flex-1 select-text"
+            >
               <div className="text-[11px] text-purple-300 font-mono mb-2">
                 Sürüm: v{okunanSozlesme.versiyon} • Güncelleme: {okunanSozlesme.guncellenmeTarihi}
               </div>
@@ -1063,21 +1055,40 @@ export const KuryeGirisEkrani: React.FC = () => {
               </pre>
             </div>
 
-            <div className="px-5 py-3.5 bg-[#120616] border-t border-[#3E1646] flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setOkunanSozlesmeTuru(null)}
-                className="py-2 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-purple-100 cursor-pointer"
-              >
-                Kapat
-              </button>
-              <button
-                type="button"
-                onClick={okunanSozlesmeyiOnayla}
-                className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] text-xs font-black cursor-pointer"
-              >
-                Okudum ve Onayla
-              </button>
+            <div className="px-5 py-3.5 bg-[#120616] border-t border-[#3E1646] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[11px] font-semibold">
+                {!sozlesmeSonunaGelindi ? (
+                  <span className="text-amber-400 flex items-center gap-1.5 animate-pulse">
+                    <span>↓</span> Onaylamak için metni sonuna kadar kaydırınız
+                  </span>
+                ) : (
+                  <span className="text-emerald-400 flex items-center gap-1.5">
+                    <span>✓</span> Metin sonuna kadar incelendi
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOkunanSozlesmeTuru(null)}
+                  className="py-2 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-purple-100 cursor-pointer transition-colors"
+                >
+                  Kapat
+                </button>
+                <button
+                  type="button"
+                  disabled={!sozlesmeSonunaGelindi}
+                  onClick={okunanSozlesmeyiOnayla}
+                  className={`py-2 px-4 rounded-xl text-xs font-black transition-all ${
+                    sozlesmeSonunaGelindi
+                      ? 'bg-amber-500 hover:bg-amber-400 text-[#180A1F] shadow-lg shadow-amber-500/20 cursor-pointer'
+                      : 'bg-amber-500/30 text-[#180A1F]/50 cursor-not-allowed opacity-50'
+                  }`}
+                >
+                  Okudum ve Onayla
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -51,5 +51,16 @@ export async function apkKaynakAyarlariniGetir(): Promise<ApkKaynakAyarlari> {
     }
   }
 
+  if (
+    !canliSunucuAdresi &&
+    typeof window !== 'undefined' &&
+    window.location?.protocol === 'https:' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
+    guvenliHttpsAdresiMi(window.location.origin)
+  ) {
+    canliSunucuAdresi = window.location.origin;
+  }
+
   return { githubDeposu, canliSunucuAdresi, dogrudanApkAdresi };
 }

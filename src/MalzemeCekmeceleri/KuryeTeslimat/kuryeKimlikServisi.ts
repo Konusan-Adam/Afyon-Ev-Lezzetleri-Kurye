@@ -6,6 +6,7 @@ import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServ
 import { kuryeKayitSozlesmeleriniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import {
   firestoreSozlesmeleriGetir,
+  hukukiSozlesmeleriGetir,
   sozlesmeEkranUygunMu
 } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import type { HukukiSozlesme } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/tipler';
@@ -76,11 +77,11 @@ export interface KuryeKayitBilgisi {
   ilce: string;
   arac_tipi: string;
   plaka?: string;
-  ehliyet_durumu: string;
-  belge_beyani: string;
-  p1_belge_durumu: string;
+  ehliyet_durumu?: string;
+  belge_beyani?: string;
+  p1_belge_durumu?: string;
   p1_belge_no?: string;
-  kurye_faaliyet_belge_durumu: string;
+  kurye_faaliyet_belge_durumu?: string;
   kurye_faaliyet_belge_no?: string;
   p1_belge_gorsel_url?: string;
   faaliyet_belge_gorsel_url?: string;
@@ -441,37 +442,24 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     return kayitHatasiDondur(`${aracTipi} seçimi için araç plakası zorunludur.`);
   }
 
-  if (!girdi.ehliyet_durumu || !girdi.belge_beyani) {
-    return kayitHatasiDondur('Lütfen ehliyet ve adli sicil / belge beyanını seçiniz.');
-  }
-
+  const ehliyetDurumu = String(girdi.ehliyet_durumu || '').trim();
+  const belgeBeyani = String(girdi.belge_beyani || '').trim();
   const p1BelgeDurumu = String(girdi.p1_belge_durumu || '').trim();
   const p1BelgeNo = String(girdi.p1_belge_no || '').trim().toUpperCase();
-  if (!p1BelgeDurumu) {
-    return kayitHatasiDondur('Lütfen P1 / P1* Yetki Belgesi durumunuzu seçiniz.');
-  }
-  if (
-    (p1BelgeDurumu.includes('Mevcut') || p1BelgeDurumu.includes('Bağlı')) &&
-    p1BelgeNo.length < 4
-  ) {
-    return kayitHatasiDondur('Lütfen geçerli P1 / P1* Yetki Belgesi numarasını giriniz.');
-  }
-
   const faaliyetDurumu = String(girdi.kurye_faaliyet_belge_durumu || '').trim();
   const faaliyetNo = String(girdi.kurye_faaliyet_belge_no || '').trim().toUpperCase();
-  if (!faaliyetDurumu) {
-    return kayitHatasiDondur('Lütfen Kurye Faaliyet Belgesi durumunuzu seçiniz.');
-  }
-  if (faaliyetDurumu.includes('Mevcut') && faaliyetNo.length < 4) {
-    return kayitHatasiDondur('Lütfen geçerli Kurye Faaliyet Belgesi numarasını giriniz.');
-  }
 
   const onaylananListe = Array.isArray(girdi.onaylanan_sozlesmeler)
     ? girdi.onaylanan_sozlesmeler
     : [];
   const onaylananTurler = new Set(onaylananListe.map((s) => s.tur));
 
-  const gecerliSozlesmeler = (await firestoreSozlesmeleriGetir()).filter((s) =>
+  const onbellekSozlesmeler = Object.values(hukukiSozlesmeleriGetir());
+  const tumSozlesmeler =
+    onbellekSozlesmeler.length > 0
+      ? onbellekSozlesmeler
+      : await firestoreSozlesmeleriGetir();
+  const gecerliSozlesmeler = tumSozlesmeler.filter((s) =>
     sozlesmeEkranUygunMu(s, 'kurye_basvuru')
   );
   const eksikZorunlu = gecerliSozlesmeler.filter(
@@ -521,8 +509,8 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     arac_tipi: aracTipi,
     plaka: aracPlakaGerekli ? plaka : 'Yaya / Plakasız',
     ilce: girdi.ilce || 'Merkez',
-    ehliyet_durumu: girdi.ehliyet_durumu,
-    belge_beyani: girdi.belge_beyani,
+    ehliyet_durumu: ehliyetDurumu,
+    belge_beyani: belgeBeyani,
     p1_belge_durumu: p1BelgeDurumu,
     p1_belge_no: p1BelgeNo,
     kurye_faaliyet_belge_durumu: faaliyetDurumu,
@@ -554,8 +542,8 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
         arac_tipi: aracTipi,
         plaka: kullaniciBelgesi.plaka,
         ilce: kullaniciBelgesi.ilce,
-        ehliyet_durumu: girdi.ehliyet_durumu,
-        belge_beyani: girdi.belge_beyani,
+        ehliyet_durumu: ehliyetDurumu,
+        belge_beyani: belgeBeyani,
         p1_belge_durumu: p1BelgeDurumu,
         p1_belge_no: p1BelgeNo,
         kurye_faaliyet_belge_durumu: faaliyetDurumu,
@@ -580,7 +568,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
   patronBildirimiEkle(
     'yeni_kurye',
     'Yeni Kurye Başvurusu 🛵',
-    `${adSoyad} (${duzgunTelefon} • ${kullaniciBelgesi.ilce} • ${aracTipi} • ${p1BelgeDurumu}) kurye başvurusu yaptı. Onay bekliyor.`,
+    `${adSoyad} (${duzgunTelefon} • ${kullaniciBelgesi.ilce} • ${aracTipi}) kurye başvurusu yaptı. Onay bekliyor.`,
     kimlikId
   );
 
@@ -593,8 +581,8 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
       aracTipi,
       plaka: kullaniciBelgesi.plaka,
       ilce: kullaniciBelgesi.ilce,
-      ehliyetDurumu: girdi.ehliyet_durumu,
-      belgeBeyani: girdi.belge_beyani,
+      ehliyetDurumu,
+      belgeBeyani,
       p1BelgeDurumu,
       p1BelgeNo,
       kuryeFaaliyetBelgeDurumu: faaliyetDurumu,

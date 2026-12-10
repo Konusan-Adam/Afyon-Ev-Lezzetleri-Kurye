@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { limit, where } from 'firebase/firestore';
 import {
   guvenliBelgeDinle,
-  guvenliKoleksiyonDinle,
-  guvenliKoleksiyonGetir
+  guvenliSorguDinle
 } from './GuvenliFirestoreYardimcisi';
 import { yerelHakedisHareketleriniGetir } from './YerelHakedisDeposu';
 
@@ -54,16 +54,16 @@ export function useKuryeHakedisHareketleri(kuryeId: string) {
 
   useEffect(() => {
     let aktif = true;
-    guvenliKoleksiyonGetir<HakedisHareketKaydi>('hakedis_hareketleri').then((liste) => {
-      if (aktif) hareketleriBirlestir(liste);
-    });
 
-    const kolDurdur = guvenliKoleksiyonDinle<HakedisHareketKaydi>(
-      'hakedis_hareketleri',
-      (liste) => {
-        if (aktif) hareketleriBirlestir(liste);
-      }
-    );
+    const kolDurdur = kuryeId
+      ? guvenliSorguDinle<HakedisHareketKaydi>(
+          'hakedis_hareketleri',
+          [where('kurye_id', '==', kuryeId), limit(60)],
+          (liste) => {
+            if (aktif) hareketleriBirlestir(liste);
+          }
+        )
+      : () => {};
 
     const kullaniciDurdur = kuryeId
       ? guvenliBelgeDinle<any>('kullanicilar', kuryeId, (veri) => {

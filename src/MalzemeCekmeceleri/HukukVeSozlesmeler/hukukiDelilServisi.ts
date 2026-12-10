@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
@@ -211,7 +212,9 @@ export async function hukukiDelilDamgala(
   girdi: HukukiDelilGirdisi
 ): Promise<HukukiDelilSonucu> {
   const kimlik = benzersizKimlikUret();
-  const sozlesmeVersiyonu = girdi.sozlesmeVersiyonu || '1.0.0';
+  const bellektekiSozlesme = hukukiSozlesmeleriGetir()[girdi.sozlesmeTuru];
+  const etkinSozlesmeMetni = girdi.sozlesmeMetni || bellektekiSozlesme?.icerik;
+  const sozlesmeVersiyonu = girdi.sozlesmeVersiyonu || bellektekiSozlesme?.versiyon || '1.0.0';
   const onaylandiMi = Boolean(girdi.onaylandiMi ?? true);
   const tarihSaat = new Date().toLocaleString('tr-TR');
   const cihazBilgisi =
@@ -220,11 +223,14 @@ export async function hukukiDelilDamgala(
       : 'bilinmiyor';
 
   const sozlesmeMetinHash =
-    girdi.sozlesmeMetni && girdi.sozlesmeMetni.trim() !== ''
-      ? await tarayiciSha256Hesapla(girdi.sozlesmeMetni)
+    etkinSozlesmeMetni && etkinSozlesmeMetni.trim() !== ''
+      ? await tarayiciSha256Hesapla(etkinSozlesmeMetni)
       : undefined;
 
-  const sunucuYaniti = await sunucudanDamgaAl(girdi, sozlesmeMetinHash);
+  const sunucuYaniti = await sunucudanDamgaAl(
+    { ...girdi, sozlesmeVersiyonu, sozlesmeMetni: etkinSozlesmeMetni },
+    sozlesmeMetinHash
+  );
   const yerelUtc = new Date().toISOString();
 
   let ozetHash = sunucuYaniti?.ozetHash;
@@ -430,7 +436,8 @@ export async function kuryeOnayLoglariniGetir(
     try {
       const q = query(
         collection(db, 'hukuki_onay_loglari'),
-        where('kullaniciKimlik', '==', kuryeId)
+        where('kullaniciKimlik', '==', kuryeId),
+        limit(60)
       );
       const snap = await getDocs(q);
       snap.forEach((belge) => {

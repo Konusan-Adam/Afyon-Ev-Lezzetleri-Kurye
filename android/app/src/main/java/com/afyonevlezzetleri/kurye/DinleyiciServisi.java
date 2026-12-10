@@ -49,7 +49,7 @@ public class DinleyiciServisi extends Service {
     public static final String EKSTRA_SURE_SN = "sure_sn";
 
     private static final String ORTAK_PROJE_ID = "tfy-smart-fishing-511521";
-    private static final String ORTAK_VERITABANI_ID = "ai-studio-kurye-36563ace-4938-4aff-bbed-1b61c1952578";
+    private static final String ORTAK_VERITABANI_ID = "ai-studio-afyonevlezzetler-373e291d-b34e-4126-ac5e-613533550d71";
 
     private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
     private static final String ALARM_KANAL_ID = "afyon_kurye_siparis_alarmi";
@@ -330,11 +330,15 @@ public class DinleyiciServisi extends Service {
     private void canliDinlemeyiBaslat() {
         zamanlayici = Executors.newSingleThreadScheduledExecutor();
         zamanlayici.scheduleWithFixedDelay(() -> {
+            // Ön plandayken WebView canlı onSnapshot dinleyicileri aktif olduğu için ekstra REST okuma yapma
+            if (uygulamaOnPlanda) {
+                return;
+            }
             SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
             String aktifKuryeId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
             koleksiyonKontrolEt("siparisler", "paketlendi", aktifKuryeId, false);
             koleksiyonKontrolEt("sube_siparisleri", "teslime_hazir", aktifKuryeId, true);
-        }, 8, 12, TimeUnit.SECONDS);
+        }, 10, 25, TimeUnit.SECONDS);
     }
 
     private void koleksiyonKontrolEt(
@@ -350,17 +354,40 @@ public class DinleyiciServisi extends Service {
                 .append(ORTAK_PROJE_ID)
                 .append("/databases/")
                 .append(ORTAK_VERITABANI_ID)
-                .append("/documents/")
-                .append(koleksiyonAdi)
-                .append("?pageSize=30");
+                .append("/documents:runQuery");
 
             if (!firebaseApiAnahtari.isEmpty()) {
-                urlBuilder.append("&key=").append(firebaseApiAnahtari);
+                urlBuilder.append("?key=").append(firebaseApiAnahtari);
             }
 
+            JSONObject durumInDeger = new JSONObject();
+            JSONArray durumlar = new JSONArray();
+            durumlar.put(new JSONObject().put("stringValue", hazirDurum));
+            durumlar.put(new JSONObject().put("stringValue", "iptal"));
+            durumInDeger.put("arrayValue", new JSONObject().put("values", durumlar));
+
+            JSONObject fieldFilter = new JSONObject()
+                .put("field", new JSONObject().put("fieldPath", "durum"))
+                .put("op", "IN")
+                .put("value", durumInDeger);
+
+            JSONObject structuredQuery = new JSONObject()
+                .put("from", new JSONArray().put(new JSONObject().put("collectionId", koleksiyonAdi)))
+                .put("where", new JSONObject().put("fieldFilter", fieldFilter))
+                .put("limit", 15);
+
+            String govde = new JSONObject().put("structuredQuery", structuredQuery).toString();
+            byte[] govdeBayt = govde.getBytes(StandardCharsets.UTF_8);
+
             baglanti = (HttpURLConnection) new URL(urlBuilder.toString()).openConnection();
+            baglanti.setRequestMethod("POST");
+            baglanti.setDoOutput(true);
+            baglanti.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
             baglanti.setConnectTimeout(8000);
             baglanti.setReadTimeout(8000);
+            try (java.io.OutputStream cikti = baglanti.getOutputStream()) {
+                cikti.write(govdeBayt);
+            }
             if (baglanti.getResponseCode() != HttpURLConnection.HTTP_OK) return;
 
             StringBuilder yanit = new StringBuilder();
@@ -371,12 +398,13 @@ public class DinleyiciServisi extends Service {
                 }
             }
 
-            JSONObject kok = new JSONObject(yanit.toString());
-            JSONArray belgeler = kok.optJSONArray("documents");
-            if (belgeler == null) return;
+            JSONArray sonuclar = new JSONArray(yanit.toString());
+            for (int i = 0; i < sonuclar.length(); i++) {
+                JSONObject satirObj = sonuclar.optJSONObject(i);
+                if (satirObj == null) continue;
+                JSONObject belge = satirObj.optJSONObject("document");
+                if (belge == null) continue;
 
-            for (int i = 0; i < belgeler.length(); i++) {
-                JSONObject belge = belgeler.getJSONObject(i);
                 String belgeYolu = belge.optString("name", "");
                 JSONObject alanlar = belge.optJSONObject("fields");
                 if (alanlar == null) continue;
