@@ -1,6 +1,11 @@
 import { doc, getDoc, runTransaction, updateDoc } from 'firebase/firestore';
 import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
+import {
+  mariaDbBelgeKaydet,
+  mariaDbSubeStokIadeEt,
+  type SubeStokKalemi
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
@@ -247,8 +252,9 @@ export async function subeSiparisiTeslimAl(
 
 /**
  * 3. Kurye siparişi müşteriye teslim ettiğinde:
- *    Siparişte `pin_kodu` / `teslimat_kodu` tanımlıysa PIN/QR doğrulaması yapar,
- *    ardından `sube_siparisleri/{siparisId}` üzerinde `{ durum: 'teslim_edildi' }` günceller.
+ *    Önce MariaDB `tamamlanan_siparisler` arşivine yazar ve `"durum":"basarili"` olduğunu doğrular;
+ *    ardından `sube_siparisleri/{siparisId}` üzerinde `{ durum: 'teslim_edildi' }` günceller
+ *    (müşteri puanlama ekranı için aktif belgeyi silmez).
  */
 export async function subeSiparisiTeslimEt(
   siparisId: string,
@@ -405,89 +411,101 @@ export async function subeSiparisiTeslimEt(
 }
 
 /**
- * 4. İptal & Stok İadesi Senkronizasyonu:
- *    Bir `sube_siparisleri` belgesi `durum: 'iptal'` yapıldığında, `runTransaction` içinde
- *    `stok_iade_edildi_mi != true` kontrolüyle `urunler[].urun_id` üzerindeki
- *    `sube_stoklari` `stok_adedi` değerlerini geri artırır ve siparişe `stok_iade_edildi_mi: true` yazar.
+ * 4. Hibrit İptal & Stok İadesi Senkronizasyonu:
+ *    - Firestore transaction yalnızca `sube_siparisleri/{siparisId}` üzerinde çalışarak
+ *      `stok_iade_edildi_mi: true` kilidini alır.
+ *    - Stok iadesi MariaDB `POST ?islem=sube_stok_iade` (`{ koleksiyon: 'sube_stoklari', kalemler: [{ urunId, adet }] }`)
+ *      üzerinden atomik yapılır; hata olursa Firestore kilidi geri alınır.
+ *    - Ayrıca iptal edilen şube siparişi `tamamlanan_siparisler` arşivine yazılır (aktif belge silinmez).
  */
 export async function subeSiparisStokIadeEtTransaction(siparisId: string): Promise<boolean> {
   if (!canliFirebaseAktifMi()) return false;
 
   const siparisYolu = `sube_siparisleri/${siparisId}`;
   try {
-    const iadeYapildiMi = await runTransaction(db, async (tx) => {
+    const islem = await runTransaction(db, async (tx) => {
       const siparisRef = doc(db, 'sube_siparisleri', siparisId);
       const siparisSnap = await tx.get(siparisRef);
 
-      if (!siparisSnap.exists()) return false;
+      if (!siparisSnap.exists()) {
+        return { claimEdildi: false, kalemler: [] as SubeStokKalemi[], siparisVeri: null as SubeSiparisi | null };
+      }
 
-      const siparisVeri = siparisSnap.data() as SubeSiparisi;
-      if (siparisVeri.durum !== 'iptal' || siparisVeri.stok_iade_edildi_mi === true) {
-        return false;
+      const siparisVeri: SubeSiparisi = { ...(siparisSnap.data() as SubeSiparisi), id: siparisSnap.id };
+      const durumKucuk = String(siparisVeri.durum || '').toLowerCase();
+      const iptalMi = durumKucuk === 'iptal' || durumKucuk === 'iptal_edildi';
+
+      if (!iptalMi || siparisVeri.stok_iade_edildi_mi === true) {
+        return { claimEdildi: false, kalemler: [] as SubeStokKalemi[], siparisVeri: null as SubeSiparisi | null };
       }
 
       const urunMiktarHaritasi = new Map<string, number>();
       const urunler = Array.isArray(siparisVeri.urunler) ? siparisVeri.urunler : [];
 
       for (const urun of urunler) {
-        const urunId = String(urun?.urun_id || urun?.id || '').trim();
-        if (!urunId) continue;
+        const hamUrunId = String(urun?.urun_id || urun?.id || '').trim();
+        if (!hamUrunId) continue;
+        const hedefUrunId =
+          siparisVeri.sube_id && !hamUrunId.startsWith(`${siparisVeri.sube_id}_`)
+            ? hamUrunId
+            : hamUrunId;
         const adet = Number(urun?.adet ?? urun?.miktar ?? 1);
         if (!Number.isFinite(adet) || adet <= 0) continue;
-        urunMiktarHaritasi.set(urunId, (urunMiktarHaritasi.get(urunId) || 0) + adet);
+        urunMiktarHaritasi.set(hedefUrunId, (urunMiktarHaritasi.get(hedefUrunId) || 0) + adet);
       }
 
-      // Firestore transaction kuralı: Tüm get() okumaları update() yazmalarından ÖNCE yapılmalı
-      const stokGuncellemeleri: Array<{
-        stokRef: ReturnType<typeof doc>;
-        yeniStok: number;
-      }> = [];
-
-      for (const [urunId, iadeAdedi] of urunMiktarHaritasi.entries()) {
-        const dogrudanStokRef = doc(db, 'sube_stoklari', urunId);
-        const dogrudanSnap = await tx.get(dogrudanStokRef);
-
-        if (dogrudanSnap.exists()) {
-          const mevcutStok = Number(dogrudanSnap.data()?.stok_adedi ?? 0);
-          stokGuncellemeleri.push({
-            stokRef: dogrudanStokRef,
-            yeniStok: mevcutStok + iadeAdedi
-          });
-          continue;
-        }
-
-        if (siparisVeri.sube_id) {
-          const bilesikStokRef = doc(db, 'sube_stoklari', `${siparisVeri.sube_id}_${urunId}`);
-          const bilesikSnap = await tx.get(bilesikStokRef);
-          if (bilesikSnap.exists()) {
-            const mevcutStok = Number(bilesikSnap.data()?.stok_adedi ?? 0);
-            stokGuncellemeleri.push({
-              stokRef: bilesikStokRef,
-              yeniStok: mevcutStok + iadeAdedi
-            });
-          }
-        }
-      }
-
-      for (const guncelleme of stokGuncellemeleri) {
-        tx.update(guncelleme.stokRef, {
-          stok_adedi: guncelleme.yeniStok
-        });
-      }
+      const kalemler: SubeStokKalemi[] = Array.from(urunMiktarHaritasi.entries()).map(
+        ([urunId, adet]) => ({ urunId, adet })
+      );
 
       tx.update(siparisRef, {
         stok_iade_edildi_mi: true
       });
 
-      return true;
+      return { claimEdildi: true, kalemler, siparisVeri };
     });
 
-    return iadeYapildiMi;
+    if (!islem.claimEdildi) return false;
+
+    if (islem.kalemler.length > 0) {
+      const iadeSonuc = await mariaDbSubeStokIadeEt(islem.kalemler);
+      if (!iadeSonuc.basarili) {
+        // MariaDB iadesi başarısızsa tekrar denenebilmesi için kilidi geri aç
+        await updateDoc(doc(db, 'sube_siparisleri', siparisId), {
+          stok_iade_edildi_mi: false
+        }).catch(() => {});
+        console.warn(`Şube siparişi (${siparisId}) MariaDB stok iadesi hatası:`, iadeSonuc.mesaj);
+        return false;
+      }
+    }
+
+    if (islem.siparisVeri) {
+      const arsivKayitBasarili = await mariaDbBelgeKaydet(
+        'tamamlanan_siparisler',
+        siparisId,
+        {
+          ...islem.siparisVeri,
+          id: siparisId,
+          siparis_id: siparisId,
+          kaynak_koleksiyon: 'sube_siparisleri',
+          durum: 'iptal_edildi',
+          asama: 'iptal',
+          stok_iade_edildi_mi: true,
+          tamamlanma_tarihi: new Date().toISOString()
+        },
+        true
+      );
+      if (!arsivKayitBasarili) {
+        console.warn(`İptal edilen şube siparişi (${siparisId}) MariaDB tamamlanan_siparisler arşivine yazılamadı.`);
+      }
+    }
+
+    return true;
   } catch (hata) {
     if (yetkiHatasiMi(hata)) {
       firestoreHatasiniYonet(hata, IslemTipi.WRITE, siparisYolu);
     }
-    console.warn(`Şube siparişi (${siparisId}) stok iadesi transaction hatası:`, hata);
+    console.warn(`Şube siparişi (${siparisId}) stok iadesi hatası:`, hata);
     return false;
   }
 }

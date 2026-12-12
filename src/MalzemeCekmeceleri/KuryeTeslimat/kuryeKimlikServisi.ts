@@ -1,6 +1,10 @@
 import { Kullanici } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonGetir,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { telefonGecerliMi } from '@/src/MalzemeCekmeceleri/Dogrulama/telefonDogrulayici';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { kuryeKayitSozlesmeleriniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
@@ -187,14 +191,23 @@ function yerelKuryeKaydet(kayit: any): void {
 }
 
 async function tumKullanicilardanTelefonlaBul(standartTelefon: string): Promise<any | null> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      const liste = await koleksiyonGetir<any>('kullanicilar');
-      const eslesen = (liste || []).find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
-      if (eslesen) return eslesen;
-    } catch (hata) {
-      console.warn('Firestore kullanicilar okuma uyarısı:', hata);
-    }
+  const duzgunTelefon = duzgunTelefonFormatla(standartTelefon);
+  try {
+    const dogrudan = await mariaDbBelgeGetir<any>('kullanicilar', `tel_${duzgunTelefon}`);
+    if (dogrudan) return dogrudan;
+
+    const sorguSonuc = await mariaDbSorgula<any>('kullanicilar', {
+      alan: 'telefon',
+      deger: duzgunTelefon,
+      maks: 5
+    });
+    if (sorguSonuc.length > 0) return sorguSonuc[0];
+
+    const liste = await mariaDbKoleksiyonGetir<any>('kullanicilar', 200);
+    const eslesen = (liste || []).find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
+    if (eslesen) return eslesen;
+  } catch (hata) {
+    console.warn('MariaDB kullanicilar okuma uyarısı:', hata);
   }
   const yerel = yerelKuryeleriOku().find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
   return yerel || null;
@@ -526,43 +539,41 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
 
   yerelKuryeKaydet(kullaniciBelgesi);
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('kullanicilar', kimlikId, kullaniciBelgesi);
-    } catch (hata) {
-      console.warn('Kurye kullanıcı kaydı Firestore yazma uyarısı:', hata);
-    }
+  try {
+    await mariaDbBelgeKaydet('kullanicilar', kimlikId, kullaniciBelgesi);
+  } catch (hata) {
+    console.warn('Kurye kullanıcı kaydı MariaDB yazma uyarısı:', hata);
+  }
 
-    try {
-      await belgeKaydet('kuryeler', kimlikId, {
-        id: kimlikId,
-        kimlik: kimlikId,
-        ad_soyad: adSoyad,
-        telefon: duzgunTelefon,
-        arac_tipi: aracTipi,
-        plaka: kullaniciBelgesi.plaka,
-        ilce: kullaniciBelgesi.ilce,
-        ehliyet_durumu: ehliyetDurumu,
-        belge_beyani: belgeBeyani,
-        p1_belge_durumu: p1BelgeDurumu,
-        p1_belge_no: p1BelgeNo,
-        kurye_faaliyet_belge_durumu: faaliyetDurumu,
-        kurye_faaliyet_belge_no: faaliyetNo,
-        p1_belge_gorsel_url: girdi.p1_belge_gorsel_url || '',
-        faaliyet_belge_gorsel_url: girdi.faaliyet_belge_gorsel_url || '',
-        ehliyet_gorsel_url: girdi.ehliyet_gorsel_url || '',
-        onayli_mi: false,
-        onay_durumu: 'beklemede',
-        durum: 'molada',
-        askida_mi: false,
-        tamamlanan_siparis: 0,
-        toplam_teslimat: 0,
-        bakiye: 0,
-        olusturma_tarihi: simdiIso
-      });
-    } catch {
-      // Kuryeler koleksiyonunda yalnızca yönetici yazma yetkisi varsa kullanıcı kaydı yeterli kalır
-    }
+  try {
+    await mariaDbBelgeKaydet('kuryeler', kimlikId, {
+      id: kimlikId,
+      kimlik: kimlikId,
+      ad_soyad: adSoyad,
+      telefon: duzgunTelefon,
+      arac_tipi: aracTipi,
+      plaka: kullaniciBelgesi.plaka,
+      ilce: kullaniciBelgesi.ilce,
+      ehliyet_durumu: ehliyetDurumu,
+      belge_beyani: belgeBeyani,
+      p1_belge_durumu: p1BelgeDurumu,
+      p1_belge_no: p1BelgeNo,
+      kurye_faaliyet_belge_durumu: faaliyetDurumu,
+      kurye_faaliyet_belge_no: faaliyetNo,
+      p1_belge_gorsel_url: girdi.p1_belge_gorsel_url || '',
+      faaliyet_belge_gorsel_url: girdi.faaliyet_belge_gorsel_url || '',
+      ehliyet_gorsel_url: girdi.ehliyet_gorsel_url || '',
+      onayli_mi: false,
+      onay_durumu: 'beklemede',
+      durum: 'molada',
+      askida_mi: false,
+      tamamlanan_siparis: 0,
+      toplam_teslimat: 0,
+      bakiye: 0,
+      olusturma_tarihi: simdiIso
+    });
+  } catch {
+    // Kuryeler koleksiyonu yazılamazsa kullanıcı kaydı yeterli kalır
   }
 
   patronBildirimiEkle(
@@ -805,17 +816,15 @@ export async function kuryeSifreSifirla(param: {
 
   yerelKuryeKaydet(guncelKayit);
 
-  if (canliFirebaseAktifMi()) {
-    const belgeId = kayit.id || kayit.kimlik || `tel_${duzgunTelefonFormatla(standartTel)}`;
-    try {
-      await belgeKaydet('kullanicilar', belgeId, {
-        sifre_hash: yeniHash,
-        sifre_tuzu: yeniTuz,
-        sifre: ''
-      });
-    } catch (hata) {
-      console.warn('Kurye şifre güncelleme Firestore hatası:', hata);
-    }
+  const belgeId = kayit.id || kayit.kimlik || `tel_${duzgunTelefonFormatla(standartTel)}`;
+  try {
+    await mariaDbBelgeKaydet('kullanicilar', belgeId, {
+      sifre_hash: yeniHash,
+      sifre_tuzu: yeniTuz,
+      sifre: ''
+    });
+  } catch (hata) {
+    console.warn('Kurye şifre güncelleme MariaDB hatası:', hata);
   }
 
   return {

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeDinle,
+  mariaDbBelgeKaydet
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface AdminKuponAyarTipi {
   kod: string;
@@ -37,36 +39,18 @@ export const useAdminKuponu = () => {
   });
 
   useEffect(() => {
-    let dinlemeDurdur = () => {};
-
-    const yukle = async () => {
-      if (canliFirebaseAktifMi()) {
-        try {
-          const ayarlar = await koleksiyonGetir<any>('sistem_ayarlari');
-          const fbKupon = ayarlar.find((a) => a.id === 'kupon_ayari');
-          if (fbKupon && fbKupon.kod) {
-            const birlestirilmis = { ...VARSAYILAN_KUPON, ...fbKupon };
-            setKupon(birlestirilmis);
-            localStorage.setItem(KUPON_ANAHTARI, JSON.stringify(birlestirilmis));
-          }
-
-          dinlemeDurdur = koleksiyonuCanliDinle<any>('sistem_ayarlari', (list) => {
-            const guncel = list.find((a) => a.id === 'kupon_ayari');
-            if (guncel && guncel.kod) {
-              const birlestirilmis = { ...VARSAYILAN_KUPON, ...guncel };
-              setKupon(birlestirilmis);
-              localStorage.setItem(KUPON_ANAHTARI, JSON.stringify(birlestirilmis));
-            }
-          });
-        } catch (err) {
-          console.warn('Firebase kupon okuma hatası:', err);
-        }
-      }
+    let aktif = true;
+    const uygula = (veri: any) => {
+      if (!aktif || !veri || !veri.kod) return;
+      const birlestirilmis = { ...VARSAYILAN_KUPON, ...veri };
+      setKupon(birlestirilmis);
+      localStorage.setItem(KUPON_ANAHTARI, JSON.stringify(birlestirilmis));
     };
 
-    yukle();
+    const dinlemeDurdur = mariaDbBelgeDinle<any>('sistem_ayarlari', 'kupon_ayari', uygula, 30000);
 
     return () => {
+      aktif = false;
       dinlemeDurdur();
     };
   }, []);
@@ -76,12 +60,10 @@ export const useAdminKuponu = () => {
     localStorage.setItem(KUPON_ANAHTARI, JSON.stringify(yeni));
     window.dispatchEvent(new Event('afyon_admin_kupon_guncellendi'));
 
-    if (canliFirebaseAktifMi()) {
-      try {
-        await belgeKaydet('sistem_ayarlari', 'kupon_ayari', yeni);
-      } catch (err) {
-        console.warn('Firebase kupon kaydetme hatası:', err);
-      }
+    try {
+      await mariaDbBelgeKaydet('sistem_ayarlari', 'kupon_ayari', yeni);
+    } catch (err) {
+      console.warn('MariaDB kupon kaydetme hatası:', err);
     }
   };
 

@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { KuryeAyarlari } from '@/src/veritabani/VeriTipleri';
-import { belgeGetir, belgeKaydet, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
+import {
+  mariaDbBelgeDinle,
+  mariaDbBelgeKaydet
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 const GENEL_AYARLAR_ID = 'genel_ayarlar';
 const YEREL_KURYE_AYARLARI_KEY = 'afyon_kurye_ayarlari_v1';
@@ -31,33 +33,26 @@ export function useKuryeAyarlari() {
   const [ayarlar, setAyarlar] = useState<KuryeAyarlari>(kuryeAyarlariniGetir());
 
   useEffect(() => {
-    let dinlemeDurdur = () => {};
-
     const yerelGuncellemeDinle = () => {
       setAyarlar(kuryeAyarlariniGetir());
     };
     window.addEventListener('afyon_kurye_ayarlari_guncellendi', yerelGuncellemeDinle);
 
-    const yukle = async () => {
-      if (canliFirebaseAktifMi()) {
-        const fbAyar = await belgeGetir<KuryeAyarlari>('genel_ayarlar', GENEL_AYARLAR_ID);
-        if (fbAyar) {
-          const birlestirilmis = { ...VARSAYILAN_KURYE_AYARLARI, ...fbAyar };
+    const dinlemeDurdur = mariaDbBelgeDinle<KuryeAyarlari>(
+      'genel_ayarlar',
+      GENEL_AYARLAR_ID,
+      (guncel) => {
+        if (guncel) {
+          const birlestirilmis = { ...VARSAYILAN_KURYE_AYARLARI, ...guncel };
           setAyarlar(birlestirilmis);
-          localStorage.setItem(YEREL_KURYE_AYARLARI_KEY, JSON.stringify(birlestirilmis));
-        }
-
-        dinlemeDurdur = koleksiyonuCanliDinle<KuryeAyarlari>('genel_ayarlar', (guncel) => {
-          const bul = guncel.find((a) => a.id === GENEL_AYARLAR_ID);
-          if (bul) {
-            const birlestirilmis = { ...VARSAYILAN_KURYE_AYARLARI, ...bul };
-            setAyarlar(birlestirilmis);
+          try {
             localStorage.setItem(YEREL_KURYE_AYARLARI_KEY, JSON.stringify(birlestirilmis));
-          }
-        });
-      }
-    };
-    yukle();
+          } catch {}
+        }
+      },
+      30000
+    );
+
     return () => {
       window.removeEventListener('afyon_kurye_ayarlari_guncellendi', yerelGuncellemeDinle);
       dinlemeDurdur();
@@ -72,9 +67,7 @@ export function useKuryeAyarlari() {
       window.dispatchEvent(new Event('afyon_kurye_ayarlari_guncellendi'));
     } catch {}
 
-    if (canliFirebaseAktifMi()) {
-      await belgeKaydet('genel_ayarlar', GENEL_AYARLAR_ID, tamAyar);
-    }
+    await mariaDbBelgeKaydet('genel_ayarlar', GENEL_AYARLAR_ID, tamAyar, true);
   };
 
   return { ayarlar, ayarKaydet };

@@ -13,6 +13,17 @@ import {
   canliFirebaseAktifMi,
   firebaseVeritabani
 } from '@/src/veritabani/FirebaseIstemcisi';
+import { firestoreKoleksiyonuMu } from '@/src/veritabani/HibritVeritabaniHaritasi';
+import {
+  mariaDbBelgeDinle,
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonDinle,
+  mariaDbKoleksiyonGetir,
+  mariaDbSorguDinle,
+  mariaDbSorgula,
+  type MariaDbSorguSecenekleri
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 function tanimsizAlanlariTemizle(deger: any): any {
   if (deger === null || typeof deger !== 'object') return deger;
@@ -26,10 +37,40 @@ function tanimsizAlanlariTemizle(deger: any): any {
   return sonuc;
 }
 
+function kisitlamalardanMariaDbSecenegiCikar(
+  kisitlamalar: QueryConstraint[]
+): MariaDbSorguSecenekleri {
+  const secenekler: MariaDbSorguSecenekleri = { maks: 100 };
+  for (const k of kisitlamalar || []) {
+    const ham = k as any;
+    if (ham?.type === 'limit' && typeof ham?._limit === 'number') {
+      secenekler.maks = ham._limit;
+    } else if (ham?.type === 'where') {
+      const alan = Array.isArray(ham?._field?.segments)
+        ? ham._field.segments.join('.')
+        : String(ham?._fieldPath?.canonicalString?.() || '').trim();
+      const op = String(ham?._op || '').trim();
+      if (alan) {
+        if ((op === 'in' || op === 'array-contains-any') && Array.isArray(ham?._value)) {
+          secenekler.alan = alan;
+          secenekler.degerler = ham._value;
+        } else if (op === '==' && ham?._value !== undefined) {
+          secenekler.alan = alan;
+          secenekler.deger = ham._value;
+        }
+      }
+    }
+  }
+  return secenekler;
+}
+
 export async function guvenliKoleksiyonGetir<T>(
   koleksiyonAdi: string,
   maksimumBelge: number = 100
 ): Promise<T[]> {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, maksimumBelge);
+  }
   if (!canliFirebaseAktifMi()) return [];
   try {
     const sorgu = query(
@@ -48,6 +89,10 @@ export async function guvenliSorguGetir<T>(
   koleksiyonAdi: string,
   kisitlamalar: QueryConstraint[]
 ): Promise<T[]> {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    const secenekler = kisitlamalardanMariaDbSecenegiCikar(kisitlamalar);
+    return mariaDbSorgula<T>(koleksiyonAdi, secenekler);
+  }
   if (!canliFirebaseAktifMi()) return [];
   try {
     const sorgu = query(collection(firebaseVeritabani, koleksiyonAdi), ...kisitlamalar);
@@ -63,7 +108,11 @@ export async function guvenliBelgeGetir<T>(
   koleksiyonAdi: string,
   belgeId: string
 ): Promise<T | null> {
-  if (!canliFirebaseAktifMi() || !belgeId) return null;
+  if (!belgeId) return null;
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeGetir<T>(koleksiyonAdi, belgeId);
+  }
+  if (!canliFirebaseAktifMi()) return null;
   try {
     const snap = await getDoc(doc(firebaseVeritabani, koleksiyonAdi, belgeId));
     return snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null;
@@ -76,14 +125,19 @@ export async function guvenliBelgeGetir<T>(
 export async function guvenliBelgeKaydet(
   koleksiyonAdi: string,
   belgeId: string,
-  veri: Record<string, any>
+  veri: Record<string, any>,
+  merge: boolean = true
 ): Promise<boolean> {
-  if (!canliFirebaseAktifMi() || !belgeId) return false;
+  if (!belgeId) return false;
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeKaydet(koleksiyonAdi, belgeId, veri, merge);
+  }
+  if (!canliFirebaseAktifMi()) return false;
   try {
     await setDoc(
       doc(firebaseVeritabani, koleksiyonAdi, belgeId),
       tanimsizAlanlariTemizle(veri),
-      { merge: true }
+      merge ? { merge: true } : {}
     );
     return true;
   } catch (hata) {
@@ -97,6 +151,9 @@ export function guvenliKoleksiyonDinle<T>(
   geriCagirim: (veriler: T[]) => void,
   maksimumBelge: number = 100
 ): () => void {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbKoleksiyonDinle<T>(koleksiyonAdi, geriCagirim, maksimumBelge);
+  }
   if (!canliFirebaseAktifMi()) return () => {};
   try {
     const sorgu = query(
@@ -122,6 +179,10 @@ export function guvenliSorguDinle<T>(
   kisitlamalar: QueryConstraint[],
   geriCagirim: (veriler: T[]) => void
 ): () => void {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    const secenekler = kisitlamalardanMariaDbSecenegiCikar(kisitlamalar);
+    return mariaDbSorguDinle<T>(koleksiyonAdi, secenekler, geriCagirim);
+  }
   if (!canliFirebaseAktifMi()) return () => {};
   try {
     const sorgu = query(collection(firebaseVeritabani, koleksiyonAdi), ...kisitlamalar);
@@ -144,7 +205,11 @@ export function guvenliBelgeDinle<T>(
   belgeId: string,
   geriCagirim: (veri: T | null) => void
 ): () => void {
-  if (!canliFirebaseAktifMi() || !belgeId) return () => {};
+  if (!belgeId) return () => {};
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeDinle<T>(koleksiyonAdi, belgeId, geriCagirim);
+  }
+  if (!canliFirebaseAktifMi()) return () => {};
   try {
     return onSnapshot(
       doc(firebaseVeritabani, koleksiyonAdi, belgeId),

@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
-import { limit, where } from 'firebase/firestore';
 import { HakedisCekimTalebi } from '@/src/veritabani/GercekVeriYardimcisi';
-import { belgeKaydet, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseKoleksiyonServisi';
-import { guvenliSorguDinle } from './KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import {
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonDinle,
+  mariaDbSorguDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { patronBildirimiEkle } from './PatronBildirimServisi';
 import { hukukiDelilDamgala } from './HukukVeSozlesmeler/hukukiDelilServisi';
 
@@ -15,25 +17,21 @@ export function useCanliHakedisTalepleri(kuryeId?: string) {
   useEffect(() => {
     let aktif = true;
 
-    if (!canliFirebaseAktifMi()) {
+    const isle = (guncel: HakedisCekimTalebi[]) => {
+      if (!aktif) return;
+      const gercekTalepler = (guncel || []).filter((t) => t.id !== 'hak-1' && t.id !== 'hak-2');
+      setTalepler(gercekTalepler);
       setYukleniyor(false);
-      return;
-    }
+    };
 
-    const kisitlar = kuryeId
-      ? [where('kurye_id', '==', kuryeId), limit(40)]
-      : [limit(60)];
-
-    const abonelikDurdur = guvenliSorguDinle<HakedisCekimTalebi>(
-      'hakedis_talepleri',
-      kisitlar,
-      (guncel) => {
-        if (!aktif) return;
-        const gercekTalepler = (guncel || []).filter((t) => t.id !== 'hak-1' && t.id !== 'hak-2');
-        setTalepler(gercekTalepler);
-        setYukleniyor(false);
-      }
-    );
+    const abonelikDurdur = kuryeId
+      ? mariaDbSorguDinle<HakedisCekimTalebi>(
+          'hakedis_talepleri',
+          { alan: 'kurye_id', deger: kuryeId, maks: 40 },
+          isle,
+          20000
+        )
+      : mariaDbKoleksiyonDinle<HakedisCekimTalebi>('hakedis_talepleri', isle, 60, 20000);
 
     return () => {
       aktif = false;
@@ -59,8 +57,7 @@ export function useCanliHakedisTalepleri(kuryeId?: string) {
     setTalepler((onceki) => onceki.map((t) => (t.id === talepId ? paket : t)));
 
     try {
-      await belgeKaydet('hakedis_talepleri', talepId, paket);
-      return true;
+      return await mariaDbBelgeKaydet('hakedis_talepleri', talepId, paket, true);
     } catch (err) {
       console.warn('Hakediş durum güncelleme hatası:', err);
       return false;
@@ -70,7 +67,7 @@ export function useCanliHakedisTalepleri(kuryeId?: string) {
   const yeniTalepOlustur = async (yeni: HakedisCekimTalebi): Promise<boolean> => {
     setTalepler((onceki) => [yeni, ...onceki]);
     try {
-      await belgeKaydet('hakedis_talepleri', yeni.id, yeni);
+      const kaydedildi = await mariaDbBelgeKaydet('hakedis_talepleri', yeni.id, yeni, true);
       patronBildirimiEkle(
         'hakedis_talebi',
         'Yeni Hakediş Çekim Talebi 💰',
@@ -95,7 +92,7 @@ export function useCanliHakedisTalepleri(kuryeId?: string) {
       }).catch((err) => {
         console.warn('Hakediş talebi hukuki damga uyarısı:', err);
       });
-      return true;
+      return kaydedildi;
     } catch (err) {
       console.warn('Yeni hakediş talebi kaydetme hatası:', err);
       return false;

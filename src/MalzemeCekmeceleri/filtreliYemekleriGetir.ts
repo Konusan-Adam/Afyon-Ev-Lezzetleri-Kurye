@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Yemek, FiltreKriterleri } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 const varsayilanKriter: FiltreKriterleri = {
@@ -24,15 +23,13 @@ export function filtreliYemekleriGetir(aramaMetni: string = '', filtreler?: Filt
     async function yemekleriGetir() {
       let hamYemekler: Yemek[] = [];
 
-      if (canliFirebaseAktifMi()) {
-        try {
-          const fbYemekleri = await koleksiyonGetir<Yemek>('yemekler');
-          if (fbYemekleri && fbYemekleri.length > 0) {
-            hamYemekler = fbYemekleri;
-          }
-        } catch (err) {
-          console.warn('Firebase yemek çekme uyarısı:', err);
+      try {
+        const fbYemekleri = await koleksiyonGetir<Yemek>('yemekler');
+        if (fbYemekleri && fbYemekleri.length > 0) {
+          hamYemekler = fbYemekleri;
         }
+      } catch (err) {
+        console.warn('MariaDB yemek çekme uyarısı:', err);
       }
 
       if (iptal) return;

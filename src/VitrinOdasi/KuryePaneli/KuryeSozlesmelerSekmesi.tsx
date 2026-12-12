@@ -154,7 +154,7 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
                 Onaylanan Sözleşmelerim &amp; Hukuki Deliller
               </h2>
               <p className="text-[11px] text-purple-200/75">
-                Firestore üzerinden canlı yönetilen aktif sözleşmelerinizi okuyup mühürlü HTML ve .tsr belgelerinizi indirebilirsiniz.
+                Merkezi sunucu üzerinden canlı yönetilen aktif sözleşmelerinizi okuyup mühürlü HTML ve .tsr belgelerinizi indirebilirsiniz.
               </p>
             </div>
           </div>
@@ -199,7 +199,7 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
 
         {sozlesmelerYukleniyor ? (
           <div className="p-6 rounded-2xl bg-[#1D0A20] border border-[#3E1646] text-center text-xs text-purple-200/75">
-            Aktif sözleşmeler Firestore üzerinden canlı yükleniyor...
+            Aktif sözleşmeler merkezi sunucudan yükleniyor...
           </div>
         ) : dinamikSozlesmeler.length === 0 ? (
           <div className="p-6 rounded-2xl bg-[#1D0A20] border border-[#3E1646] text-center text-xs text-purple-200/75">

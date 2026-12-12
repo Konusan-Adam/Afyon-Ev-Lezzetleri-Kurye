@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
+import { mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeZiliCal } from './KuryeZilServisi';
 import {
   SubeSiparisi,
@@ -10,7 +11,6 @@ import {
   subeSiparisiTeslimEt,
   subeSiparisStokIadeEtTransaction
 } from './SubeSiparisServisi';
-import { guvenliSorguDinle } from './GuvenliFirestoreYardimcisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
 function yetkiHatasiMi(hata: unknown): boolean {
@@ -31,25 +31,51 @@ export const useKuryeSubeSiparisleri = (
   const [havuzSiparisleri, setHavuzSiparisleri] = useState<SubeSiparisi[]>([]);
   const [benimAktifSiparislerim, setBenimAktifSiparislerim] = useState<SubeSiparisi[]>([]);
   const [subeTeslimEdilenlerHam, setSubeTeslimEdilenlerHam] = useState<SubeSiparisi[]>([]);
-  const [tamamlananArsivSube, setTamamlananArsivSube] = useState<SubeSiparisi[]>([]);
+  const [tamamlananArsivSube, setTamamlananArsivSube] = useState<SubeSiparisi[]>(() =>
+    yerelTamamlananSiparisleriGetir().filter(
+      (s) =>
+        s?.kurye_id === kuryeId &&
+        (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
+    )
+  );
   const [yukleniyor, setYukleniyor] = useState<boolean>(true);
 
   const bilinenHavuzIdleriRef = useRef<Set<string>>(new Set());
   const ilkHavuzYuklendiRef = useRef<boolean>(false);
   const iadeIslemindekiIdlerRef = useRef<Set<string>>(new Set());
 
+  // Tamamlanan şube siparişleri MariaDB üzerinden dinlenir
+  useEffect(() => {
+    if (!kuryeId) {
+      setTamamlananArsivSube([]);
+      return;
+    }
+
+    const tamamlananSubeFiltrele = (liste: any[]) =>
+      liste.filter(
+        (s) =>
+          s?.kurye_id === kuryeId &&
+          (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id)) &&
+          String(s?.durum || '').toLowerCase() !== 'iptal' &&
+          String(s?.durum || '').toLowerCase() !== 'iptal_edildi'
+      ) as SubeSiparisi[];
+
+    return mariaDbSorguDinle<any>(
+      'tamamlanan_siparisler',
+      { alan: 'kurye_id', deger: kuryeId, maks: 50 },
+      (liste) => {
+        setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
+      },
+      20000
+    );
+  }, [kuryeId]);
+
+  // Canlı şube siparişleri Firestore'da dinlenir
   useEffect(() => {
     if (!canliFirebaseAktifMi()) {
       setHavuzSiparisleri([]);
       setBenimAktifSiparislerim([]);
       setSubeTeslimEdilenlerHam([]);
-      setTamamlananArsivSube(
-        yerelTamamlananSiparisleriGetir().filter(
-          (s) =>
-            s?.kurye_id === kuryeId &&
-            (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
-        )
-      );
       setYukleniyor(false);
       return;
     }
@@ -98,17 +124,9 @@ export const useKuryeSubeSiparisleri = (
       }
     );
 
-    // 2. Kuryenin aktif ve tamamlanan şube görevleri
+    // 2. Kuryenin aktif ve yeni teslim edilen şube görevleri
     let aktifGorevAboneligi = () => {};
     let teslimEdilenAboneligi = () => {};
-    let tamamlananAboneligi = () => {};
-
-    const tamamlananSubeFiltrele = (liste: any[]) =>
-      liste.filter(
-        (s) =>
-          s?.kurye_id === kuryeId &&
-          (s?.kaynak_koleksiyon === 'sube_siparisleri' || Boolean(s?.sube_id))
-      ) as SubeSiparisi[];
 
     if (kuryeId) {
       const aktifGorevSorgusu = query(
@@ -158,20 +176,12 @@ export const useKuryeSubeSiparisleri = (
           console.warn('Teslim edilen şube siparişleri dinleme hatası:', hata);
         }
       );
-
-      tamamlananAboneligi = guvenliSorguDinle<any>(
-        'tamamlanan_siparisler',
-        [where('kurye_id', '==', kuryeId), limit(40)],
-        (liste) => {
-          setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
-        }
-      );
     }
 
-    // 3. İptal & Stok İadesi Senkronizasyonu
+    // 3. İptal & MariaDB Stok İadesi Senkronizasyonu
     const iptalSorgusu = query(
       subeSiparisKoleksiyonu,
-      where('durum', '==', 'iptal'),
+      where('durum', 'in', ['iptal', 'iptal_edildi']),
       limit(20)
     );
     const iptalAboneligi = onSnapshot(
@@ -200,7 +210,6 @@ export const useKuryeSubeSiparisleri = (
       havuzAboneligi();
       aktifGorevAboneligi();
       teslimEdilenAboneligi();
-      tamamlananAboneligi();
       iptalAboneligi();
     };
   }, [kuryeId]);

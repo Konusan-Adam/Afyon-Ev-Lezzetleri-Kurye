@@ -1,7 +1,8 @@
 import {
-  guvenliBelgeGetir,
-  guvenliBelgeKaydet
-} from './GuvenliFirestoreYardimcisi';
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet
+} from '@/src/veritabani/MariaDbIstemcisi';
+import { guvenliBelgeKaydet } from './GuvenliFirestoreYardimcisi';
 
 export interface KuryeKonumGonderiVerisi {
   kuryeId: string;
@@ -82,28 +83,22 @@ export async function kuryeDurumunuFirebaseKaydet(
   };
 
   try {
-    const [kullaniciBelge, kuryeBelge] = await Promise.all([
-      guvenliBelgeGetir<any>('kullanicilar', kuryeId),
-      guvenliBelgeGetir<any>('kuryeler', kuryeId)
-    ]);
+    await guvenliBelgeKaydet('kurye_konumlari', kuryeId, {
+      kurye_id: kuryeId,
+      gps_aktif_mi: gorevdeMi,
+      durum: gorevdeMi ? 'gorevde' : 'molada',
+      guncellenme_zamani: guncellemeZamani
+    });
 
-    const yazmalar: Promise<boolean>[] = [
-      guvenliBelgeKaydet('kurye_konumlari', kuryeId, {
-        kurye_id: kuryeId,
-        gps_aktif_mi: gorevdeMi,
-        durum: gorevdeMi ? 'gorevde' : 'molada',
-        guncellenme_zamani: guncellemeZamani
-      })
-    ];
-
+    const kullaniciBelge = await mariaDbBelgeGetir<any>('kullanicilar', kuryeId);
     if (kullaniciBelge) {
-      yazmalar.push(guvenliBelgeKaydet('kullanicilar', kuryeId, alanlar));
-    }
-    if (kuryeBelge) {
-      yazmalar.push(guvenliBelgeKaydet('kuryeler', kuryeId, alanlar));
+      await mariaDbBelgeKaydet('kullanicilar', kuryeId, alanlar);
     }
 
-    await Promise.all(yazmalar);
+    const kuryeBelge = await mariaDbBelgeGetir<any>('kuryeler', kuryeId);
+    if (kuryeBelge) {
+      await mariaDbBelgeKaydet('kuryeler', kuryeId, alanlar);
+    }
     return true;
   } catch (hata) {
     console.warn('Kurye görev durumu kaydetme uyarısı:', hata);

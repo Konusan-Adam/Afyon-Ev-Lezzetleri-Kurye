@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Yemek, MutfakTipi, KategoriTipi } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export interface KapsamliAramaSonuclari {
@@ -31,20 +30,9 @@ export function yemekArama(aramaMetni: string): { sonuclar: Yemek[]; mutfakSonuc
 
     async function aramaYap() {
       try {
-        let temelYemekler: Yemek[] = [];
-        let temelMutfaklar: MutfakTipi[] = [];
-        let temelKategoriler: KategoriTipi[] = [];
-
-        if (canliFirebaseAktifMi()) {
-          const [fbYemek, fbMutfak, fbKat] = await Promise.all([
-            koleksiyonGetir<Yemek>('yemekler').catch(() => []),
-            koleksiyonGetir<MutfakTipi>('mutfaklar').catch(() => []),
-            koleksiyonGetir<KategoriTipi>('kategoriler').catch(() => [])
-          ]);
-          if (fbYemek) temelYemekler = fbYemek;
-          if (fbMutfak) temelMutfaklar = fbMutfak;
-          if (fbKat) temelKategoriler = fbKat;
-        }
+        const temelYemekler = await koleksiyonGetir<Yemek>('yemekler').catch(() => []);
+        const temelMutfaklar = await koleksiyonGetir<MutfakTipi>('mutfaklar').catch(() => []);
+        const temelKategoriler = await koleksiyonGetir<KategoriTipi>('kategoriler').catch(() => []);
 
         if (iptal) return;
 

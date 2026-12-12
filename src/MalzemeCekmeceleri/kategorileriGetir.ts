@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from 'react';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { koleksiyonGetir, belgeKaydet, belgeSil, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export interface AltKategori {
@@ -63,51 +62,56 @@ export const kategorileriGetir = () => {
   const [altKategoriler, setAltKategoriler] = useState<AltKategori[]>([]);
   const [yukleniyor, setYukleniyor] = useState<boolean>(true);
 
-  const verileriYenile = useCallback(async () => {
-    if (canliFirebaseAktifMi()) {
-      try {
-        const [fbKat, fbAlt] = await Promise.all([
-          koleksiyonGetir<Kategori>('kategoriler'),
-          koleksiyonGetir<AltKategori>('alt_kategoriler')
-        ]);
-        if (fbKat.length > 0) {
-          const tekiller = tekilKategorileriAyarla(fbKat);
-          setKategoriler(tekiller);
-        } else {
-          // Henüz kategori eklenmemişse standartları tohumla
-          await kategorileriStandartSifirla();
-          const yeniKat = await koleksiyonGetir<Kategori>('kategoriler');
-          setKategoriler(tekilKategorileriAyarla(yeniKat));
-        }
-        if (fbAlt.length > 0) {
-          const gorulenAltlar = new Set<string>();
-          const tekilAltlar = fbAlt.filter(alt => {
-            if (!alt.id || gorulenAltlar.has(alt.id)) return false;
-            gorulenAltlar.add(alt.id);
-            return true;
-          });
-          setAltKategoriler([...tekilAltlar].sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0)));
-        }
-        setYukleniyor(false);
-        return;
-      } catch (hata) {
-        console.warn('Firebase kategori okuma hatası:', hata);
+  const altKategorileriCek = useCallback(async () => {
+    try {
+      const fbAlt = await koleksiyonGetir<AltKategori>('alt_kategoriler');
+      if (fbAlt.length > 0) {
+        const gorulenAltlar = new Set<string>();
+        const tekilAltlar = fbAlt.filter((alt) => {
+          if (!alt.id || gorulenAltlar.has(alt.id)) return false;
+          gorulenAltlar.add(alt.id);
+          return true;
+        });
+        setAltKategoriler([...tekilAltlar].sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0)));
       }
+    } catch (hata) {
+      console.warn('MariaDB alt kategori okuma hatası:', hata);
+    }
+  }, []);
+
+  const verileriYenile = useCallback(async () => {
+    try {
+      const fbKat = await koleksiyonGetir<Kategori>('kategoriler');
+      if (fbKat.length > 0) {
+        setKategoriler(tekilKategorileriAyarla(fbKat));
+      } else {
+        await kategorileriStandartSifirla();
+        const yeniKat = await koleksiyonGetir<Kategori>('kategoriler');
+        setKategoriler(tekilKategorileriAyarla(yeniKat));
+      }
+      await altKategorileriCek();
+    } catch (hata) {
+      console.warn('MariaDB kategori okuma hatası:', hata);
     }
 
     setYukleniyor(false);
-  }, []);
+  }, [altKategorileriCek]);
 
   useEffect(() => {
-    verileriYenile();
+    let aktif = true;
+    let tohumDenedi = false;
 
-    let dinleme1 = () => {};
-    let dinleme2 = () => {};
-
-    if (canliFirebaseAktifMi()) {
-      dinleme1 = koleksiyonuCanliDinle('kategoriler', () => verileriYenile());
-      dinleme2 = koleksiyonuCanliDinle('alt_kategoriler', () => verileriYenile());
-    }
+    const dinlemeDurdur = koleksiyonuCanliDinle<Kategori>('kategoriler', async (fbKat) => {
+      if (!aktif) return;
+      if (fbKat.length > 0) {
+        setKategoriler(tekilKategorileriAyarla(fbKat));
+      } else if (!tohumDenedi) {
+        tohumDenedi = true;
+        await kategorileriStandartSifirla();
+      }
+      await altKategorileriCek();
+      if (aktif) setYukleniyor(false);
+    });
 
     const olayDinleyici = () => {
       verileriYenile();
@@ -115,11 +119,11 @@ export const kategorileriGetir = () => {
 
     window.addEventListener(KATEGORI_GUNCELLEME_OLAYI, olayDinleyici);
     return () => {
+      aktif = false;
       window.removeEventListener(KATEGORI_GUNCELLEME_OLAYI, olayDinleyici);
-      dinleme1();
-      dinleme2();
+      dinlemeDurdur();
     };
-  }, [verileriYenile]);
+  }, [altKategorileriCek, verileriYenile]);
 
   return { 
     kategoriler, 
@@ -130,90 +134,77 @@ export const kategorileriGetir = () => {
 };
 
 export async function kategoriEkleIslemi(yeniKat: Kategori): Promise<{ basarili: boolean; hata?: string }> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('kategoriler', yeniKat.id, yeniKat);
-    } catch (e: any) {
-      console.error('Firebase kategori ekleme hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
-    }
+  try {
+    await belgeKaydet('kategoriler', yeniKat.id, yeniKat);
+  } catch (e: any) {
+    console.error('MariaDB kategori ekleme hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
   return { basarili: true };
 }
 
 export async function kategoriGuncelleIslemi(id: string, guncel: Partial<Kategori>): Promise<{ basarili: boolean; hata?: string }> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('kategoriler', id, guncel);
-    } catch (e: any) {
-      console.error('Firebase kategori güncelleme hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
-    }
+  try {
+    await belgeKaydet('kategoriler', id, guncel);
+  } catch (e: any) {
+    console.error('MariaDB kategori güncelleme hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
   return { basarili: true };
 }
 
 export async function kategoriSilIslemi(id: string): Promise<{ basarili: boolean; hata?: string }> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      // Bağlı alt kategorileri de tespit edip temizleyelim
-      const tumAltlar = await koleksiyonGetir<AltKategori>('alt_kategoriler');
-      const bagliAltlar = tumAltlar.filter((alt) => alt.ust_kategori_id === id);
-      for (const alt of bagliAltlar) {
-        await belgeSil('alt_kategoriler', alt.id);
-      }
-      await belgeSil('kategoriler', id);
-    } catch (e: any) {
-      console.error('Firebase kategori silme hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
+  try {
+    const tumAltlar = await koleksiyonGetir<AltKategori>('alt_kategoriler');
+    const bagliAltlar = tumAltlar.filter((alt) => alt.ust_kategori_id === id);
+    for (const alt of bagliAltlar) {
+      await belgeSil('alt_kategoriler', alt.id);
     }
+    await belgeSil('kategoriler', id);
+  } catch (e: any) {
+    console.error('MariaDB kategori silme hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
   return { basarili: true };
 }
 
 export async function altKategoriEkleIslemi(yeniAlt: AltKategori): Promise<{ basarili: boolean; hata?: string }> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('alt_kategoriler', yeniAlt.id, yeniAlt);
-    } catch (e: any) {
-      console.error('Firebase alt kategori ekleme hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
-    }
+  try {
+    await belgeKaydet('alt_kategoriler', yeniAlt.id, yeniAlt);
+  } catch (e: any) {
+    console.error('MariaDB alt kategori ekleme hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
   return { basarili: true };
 }
 
 export async function altKategoriGuncelleIslemi(id: string, guncel: Partial<AltKategori>): Promise<{ basarili: boolean; hata?: string }> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('alt_kategoriler', id, guncel);
-    } catch (e: any) {
-      console.error('Firebase alt kategori güncelleme hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
-    }
+  try {
+    await belgeKaydet('alt_kategoriler', id, guncel);
+  } catch (e: any) {
+    console.error('MariaDB alt kategori güncelleme hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
   return { basarili: true };
 }
 
 export async function altKategoriSilIslemi(id: string): Promise<{ basarili: boolean; hata?: string }> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeSil('alt_kategoriler', id);
-    } catch (e: any) {
-      console.error('Firebase alt kategori silme hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
-    }
+  try {
+    await belgeSil('alt_kategoriler', id);
+  } catch (e: any) {
+    console.error('MariaDB alt kategori silme hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
   return { basarili: true };
@@ -245,19 +236,17 @@ export async function kategorileriStandartSifirla(): Promise<{ basarili: boolean
     { id: 'alt-kofte', ust_kategori_id: 'kat-6', ad: 'Anne Köftesi & İslim Kebabı', sira: 3 }
   ];
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      for (const kat of standartKategoriler) {
-        await belgeKaydet('kategoriler', kat.id, kat);
-      }
-      for (const alt of standartAltlar) {
-        await belgeKaydet('alt_kategoriler', alt.id, alt);
-      }
-    } catch (e: any) {
-      console.error('Firebase standart kategori sıfırlama hatası:', e);
-      window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
-      return { basarili: false, hata: e?.message };
+  try {
+    for (const kat of standartKategoriler) {
+      await belgeKaydet('kategoriler', kat.id, kat);
     }
+    for (const alt of standartAltlar) {
+      await belgeKaydet('alt_kategoriler', alt.id, alt);
+    }
+  } catch (e: any) {
+    console.error('MariaDB standart kategori sıfırlama hatası:', e);
+    window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
+    return { basarili: false, hata: e?.message };
   }
 
   window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));

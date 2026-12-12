@@ -1,15 +1,7 @@
 import {
-  collection,
-  doc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  where
-} from 'firebase/firestore';
-import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
+  mariaDbBelgeKaydet,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import {
   firestoreSozlesmeleriGetir,
   hukukiSozlesmeleriGetir,
@@ -21,7 +13,7 @@ const YEREL_LOGLAR_ANAHTARI = 'afyon_hukuki_onay_loglari_v2';
 const DAMGA_API_YOLU = '/api/zaman-damgasi/damgala';
 const API_ZAMAN_ASIMI_MS = 7500;
 
-const IZINLI_FIRESTORE_ALANLARI = new Set([
+const IZINLI_BELGE_ALANLARI = new Set([
   'kimlik',
   'sozlesmeTuru',
   'sozlesmeVersiyonu',
@@ -77,16 +69,6 @@ interface SunucuDamgaYaniti {
   sunucuImzasi?: string;
 }
 
-function yetkiHatasiMi(hata: unknown): boolean {
-  if (!hata) return false;
-  const mesaj = hata instanceof Error ? hata.message : String(hata);
-  return (
-    mesaj.includes('permission') ||
-    mesaj.includes('insufficient') ||
-    (hata as any)?.code === 'permission-denied'
-  );
-}
-
 function benzersizKimlikUret(): string {
   const rastgele =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -129,10 +111,10 @@ function tanimsizAlanlariTemizle<T extends Record<string, unknown>>(nesne: T): T
   return temiz as T;
 }
 
-function firestoreBelgesiniSuz(belge: Record<string, unknown>): Record<string, unknown> {
+function belgeAlanlariniSuz(belge: Record<string, unknown>): Record<string, unknown> {
   const suzulmus: Record<string, unknown> = {};
   for (const anahtar of Object.keys(belge)) {
-    if (IZINLI_FIRESTORE_ALANLARI.has(anahtar) && belge[anahtar] !== undefined) {
+    if (IZINLI_BELGE_ALANLARI.has(anahtar) && belge[anahtar] !== undefined) {
       suzulmus[anahtar] = belge[anahtar];
     }
   }
@@ -205,8 +187,7 @@ async function sunucudanDamgaAl(
 
 /**
  * Verilen hukuki/teslimat olayını sunucu üzerinden RFC 3161 + SHA-256 ile damgalar
- * ve `hukuki_onay_loglari/{kimlik}` yoluna yalnızca yeni kayıt (create) olarak `setDoc` ile yazar.
- * Asla update veya delete yapmaz, asla sahte IP üretmez, ekstra alan göndermez.
+ * ve MariaDB `hukuki_onay_loglari` koleksiyonuna `belge_kaydet` ile yazar.
  */
 export async function hukukiDelilDamgala(
   girdi: HukukiDelilGirdisi
@@ -279,48 +260,36 @@ export async function hukukiDelilDamgala(
 
   yerelLogaEkle(temelLog);
 
-  if (!canliFirebaseAktifMi()) {
-    return {
-      basarili: true,
-      firestoreYazildiMi: false,
-      log: temelLog
-    };
-  }
-
   const belgeYolu = `hukuki_onay_loglari/${kimlik}`;
   try {
-    const firestoreBelgesi = firestoreBelgesiniSuz(
+    const kayitBelgesi = belgeAlanlariniSuz(
       tanimsizAlanlariTemizle({
         ...temelLog,
-        sunucuKayitZamani: serverTimestamp()
+        sunucuKayitZamani: sunucuUtc
       })
     );
 
-    // merge olmadan setDoc -> yalnızca yeni belge oluşturma (create)
-    await setDoc(doc(db, 'hukuki_onay_loglari', kimlik), firestoreBelgesi);
+    const yazildi = await mariaDbBelgeKaydet('hukuki_onay_loglari', kimlik, kayitBelgesi, true);
 
     return {
-      basarili: true,
-      firestoreYazildiMi: true,
-      log: temelLog
+      basarili: yazildi,
+      firestoreYazildiMi: yazildi,
+      log: temelLog,
+      ...(yazildi ? {} : { hataMesaji: 'Hukuki delil MariaDB kaydı yapılamadı.' })
     };
   } catch (hata: any) {
-    if (yetkiHatasiMi(hata)) {
-      firestoreHatasiniYonet(hata, IslemTipi.CREATE, belgeYolu);
-    }
-    console.warn(`Hukuki delil Firestore yazma hatası (${belgeYolu}):`, hata);
+    console.warn(`Hukuki delil MariaDB yazma hatası (${belgeYolu}):`, hata);
     return {
       basarili: false,
       firestoreYazildiMi: false,
       log: temelLog,
-      hataMesaji: hata?.message || 'Hukuki delil Firestore kaydı yapılamadı.'
+      hataMesaji: hata?.message || 'Hukuki delil MariaDB kaydı yapılamadı.'
     };
   }
 }
 
 /**
- * Onaylanan tüm dinamik Firestore sözleşmelerini ayrı ayrı RFC 3161 + SHA-256 ile damgalar.
- * Sabit sözleşme listesi tutmaz; tek kaynak Firestore `sozlesmeler` koleksiyonudur.
+ * Onaylanan tüm dinamik sözleşmeleri ayrı ayrı RFC 3161 + SHA-256 ile damgalar.
  */
 export async function kuryeKayitSozlesmeleriniDamgala(param: {
   kullaniciKimlik: string;
@@ -354,25 +323,26 @@ export async function kuryeKayitSozlesmeleriniDamgala(param: {
     return [];
   }
 
-  return Promise.all(
-    hedefSozlesmeler.map((sozlesme) =>
-      hukukiDelilDamgala({
-        sozlesmeTuru: sozlesme.tur,
-        sozlesmeVersiyonu: sozlesme.versiyon || '1.0.0',
-        islemTuru: 'kayit',
-        onaylandiMi: true,
-        ilgiliKayitId: param.kullaniciKimlik,
-        kullaniciKimlik: param.kullaniciKimlik,
-        kullaniciTelefon: param.kullaniciTelefon,
-        kullaniciAdSoyad: param.kullaniciAdSoyad,
-        sozlesmeMetni: sozlesme.icerik,
-        ekDetay: {
-          ...(param.ekDetay || {}),
-          sozlesmeBaslik: sozlesme.baslik
-        }
-      })
-    )
-  );
+  const sonuclar: HukukiDelilSonucu[] = [];
+  for (const sozlesme of hedefSozlesmeler) {
+    const sonuc = await hukukiDelilDamgala({
+      sozlesmeTuru: sozlesme.tur,
+      sozlesmeVersiyonu: sozlesme.versiyon || '1.0.0',
+      islemTuru: 'kayit',
+      onaylandiMi: true,
+      ilgiliKayitId: param.kullaniciKimlik,
+      kullaniciKimlik: param.kullaniciKimlik,
+      kullaniciTelefon: param.kullaniciTelefon,
+      kullaniciAdSoyad: param.kullaniciAdSoyad,
+      sozlesmeMetni: sozlesme.icerik,
+      ekDetay: {
+        ...(param.ekDetay || {}),
+        sozlesmeBaslik: sozlesme.baslik
+      }
+    });
+    sonuclar.push(sonuc);
+  }
+  return sonuclar;
 }
 
 /**
@@ -413,7 +383,7 @@ export async function kuryeIptalBeyaniDamgala(param: {
 }
 
 /**
- * Aktif kuryenin Firestore ve yerel depodaki zaman damgalı onay loglarını getirir.
+ * Aktif kuryenin MariaDB ve yerel depodaki zaman damgalı onay loglarını getirir.
  */
 export async function kuryeOnayLoglariniGetir(
   kuryeId: string,
@@ -432,26 +402,24 @@ export async function kuryeOnayLoglariniGetir(
     }
   }
 
-  if (canliFirebaseAktifMi() && kuryeId) {
+  if (kuryeId) {
     try {
-      const q = query(
-        collection(db, 'hukuki_onay_loglari'),
-        where('kullaniciKimlik', '==', kuryeId),
-        limit(60)
-      );
-      const snap = await getDocs(q);
-      snap.forEach((belge) => {
-        const veri = belge.data() as HukukiOnayLogu;
+      const dbLoglar = await mariaDbSorgula<HukukiOnayLogu>('hukuki_onay_loglari', {
+        alan: 'kullaniciKimlik',
+        deger: kuryeId,
+        maks: 60
+      });
+      for (const veri of dbLoglar) {
         const logObj: HukukiOnayLogu = {
           ...veri,
-          kimlik: veri.kimlik || belge.id
+          kimlik: veri.kimlik || (veri as any).id
         };
-        harita.set(logObj.kimlik, logObj);
-      });
-    } catch (hata) {
-      if (yetkiHatasiMi(hata)) {
-        firestoreHatasiniYonet(hata, IslemTipi.LIST, 'hukuki_onay_loglari');
+        if (logObj.kimlik) {
+          harita.set(logObj.kimlik, logObj);
+        }
       }
+    } catch (hata) {
+      console.warn('MariaDB hukuki_onay_loglari okuma uyarısı:', hata);
     }
   }
 

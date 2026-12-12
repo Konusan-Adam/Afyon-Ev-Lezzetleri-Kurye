@@ -1,10 +1,10 @@
 import { KomisyonAyarTipi, KuryeAyarlari } from '@/src/veritabani/VeriTipleri';
-import { kuryeAyarlariniGetir } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
 import {
-  guvenliBelgeGetir,
-  guvenliBelgeKaydet,
-  guvenliKoleksiyonGetir
-} from './GuvenliFirestoreYardimcisi';
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
+import { kuryeAyarlariniGetir } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
 import {
   AyrilmisSiparisTutarlari,
   siparisTutarlariniAyristir
@@ -27,11 +27,11 @@ export interface TamamlananSiparisKayitGirdisi {
 
 export async function tabanKuryeUcretiniGetir(): Promise<number> {
   const yerelTaban = Number(kuryeAyarlariniGetir().taban_ucret) || 35;
-  const genelAyar = await guvenliBelgeGetir<KuryeAyarlari>('genel_ayarlar', 'genel_ayarlar');
+  const genelAyar = await mariaDbBelgeGetir<KuryeAyarlari>('genel_ayarlar', 'genel_ayarlar');
   if (genelAyar && Number(genelAyar.taban_ucret) > 0) {
     return Number(genelAyar.taban_ucret);
   }
-  const kuryeAyar = await guvenliBelgeGetir<KuryeAyarlari>('kurye_ayarlari', 'genel_ayarlar');
+  const kuryeAyar = await mariaDbBelgeGetir<KuryeAyarlari>('kurye_ayarlari', 'genel_ayarlar');
   if (kuryeAyar && Number(kuryeAyar.taban_ucret) > 0) {
     return Number(kuryeAyar.taban_ucret);
   }
@@ -39,7 +39,7 @@ export async function tabanKuryeUcretiniGetir(): Promise<number> {
 }
 
 export async function komisyonAyarlariniGuvenliGetir(): Promise<KomisyonAyarTipi[]> {
-  return await guvenliKoleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari');
+  return await mariaDbKoleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari', 200);
 }
 
 async function kuryeBakiyesiniGuncelle(
@@ -49,24 +49,23 @@ async function kuryeBakiyesiniGuncelle(
   if (!kuryeId) return;
   const tutar = Math.round(Math.max(0, eklenenKuryePayi) * 100) / 100;
 
-  const kullanici = await guvenliBelgeGetir<any>('kullanicilar', kuryeId);
-  const kuryeBelgesi = kullanici ? null : await guvenliBelgeGetir<any>('kuryeler', kuryeId);
-  const hedef = kullanici || kuryeBelgesi;
+  const kullanici = await mariaDbBelgeGetir<any>('kullanicilar', kuryeId);
+  const canliKurye = await mariaDbBelgeGetir<any>('kuryeler', kuryeId);
+  const hedef = kullanici || canliKurye;
 
   const yeniBakiye = Math.round(((Number(hedef?.bakiye) || 0) + tutar) * 100) / 100;
   const yeniToplamTeslimat = (Number(hedef?.toplam_teslimat) || 0) + 1;
 
   if (kullanici) {
-    await guvenliBelgeKaydet('kullanicilar', kuryeId, {
+    await mariaDbBelgeKaydet('kullanicilar', kuryeId, {
       bakiye: yeniBakiye,
       toplam_teslimat: yeniToplamTeslimat,
       tamamlanan_siparis: yeniToplamTeslimat
     });
   }
 
-  const canliKurye = await guvenliBelgeGetir<any>('kuryeler', kuryeId);
   if (canliKurye) {
-    await guvenliBelgeKaydet('kuryeler', kuryeId, {
+    await mariaDbBelgeKaydet('kuryeler', kuryeId, {
       bakiye: Math.round(((Number(canliKurye.bakiye) || 0) + tutar) * 100) / 100,
       toplam_teslimat: (Number(canliKurye.toplam_teslimat) || 0) + 1,
       tamamlanan_siparis: (Number(canliKurye.tamamlanan_siparis) || 0) + 1
@@ -80,10 +79,8 @@ export async function tamamlananSiparisVeHakedisKaydet(
   girdi: TamamlananSiparisKayitGirdisi
 ): Promise<{ ayrilmis: AyrilmisSiparisTutarlari; tamamlananBelge: Record<string, any> }> {
   const { siparis, kaynakKoleksiyon, dogrulamaYontemi = 'pin', oncekiDurum } = girdi;
-  const [komisyonAyarlari, tabanKuryeUcreti] = await Promise.all([
-    komisyonAyarlariniGuvenliGetir(),
-    tabanKuryeUcretiniGetir()
-  ]);
+  const komisyonAyarlari = await komisyonAyarlariniGuvenliGetir();
+  const tabanKuryeUcreti = await tabanKuryeUcretiniGetir();
 
   const ayrilmis = siparisTutarlariniAyristir(siparis, komisyonAyarlari, tabanKuryeUcreti);
   const simdiIso = new Date().toISOString();
@@ -124,8 +121,21 @@ export async function tamamlananSiparisVeHakedisKaydet(
     net_hakedis: ayrilmis.netHakedis
   };
 
+  // Önce MariaDB tamamlanan_siparisler arşivine yaz ve "basarili" cevabını doğrula
+  const arsivKayitBasarili = await mariaDbBelgeKaydet(
+    'tamamlanan_siparisler',
+    belgeId,
+    tamamlananBelge,
+    true
+  );
+
+  if (!arsivKayitBasarili) {
+    throw new Error(
+      'Sipariş MariaDB tamamlanan_siparisler arşivine yazılamadı. Bağlantıyı kontrol edip tekrar deneyiniz.'
+    );
+  }
+
   yerelTamamlananSiparisKaydet(tamamlananBelge);
-  await guvenliBelgeKaydet('tamamlanan_siparisler', belgeId, tamamlananBelge);
 
   if (kuryeId) {
     const kuryeHareketId = `hakedis_kurye_${belgeId}`;
@@ -158,7 +168,7 @@ export async function tamamlananSiparisVeHakedisKaydet(
       olusturma_tarihi: simdiIso
     };
     yerelHakedisHareketiKaydet(kuryeHareketi);
-    await guvenliBelgeKaydet('hakedis_hareketleri', kuryeHareketId, kuryeHareketi);
+    await mariaDbBelgeKaydet('hakedis_hareketleri', kuryeHareketId, kuryeHareketi, true);
   }
 
   if (mutfakId || subeId) {
@@ -193,7 +203,7 @@ export async function tamamlananSiparisVeHakedisKaydet(
       olusturma_tarihi: simdiIso
     };
     yerelHakedisHareketiKaydet(mutfakHareketi);
-    await guvenliBelgeKaydet('hakedis_hareketleri', mutfakHareketId, mutfakHareketi);
+    await mariaDbBelgeKaydet('hakedis_hareketleri', mutfakHareketId, mutfakHareketi, true);
   }
 
   const zatenTeslimEdilmisti =

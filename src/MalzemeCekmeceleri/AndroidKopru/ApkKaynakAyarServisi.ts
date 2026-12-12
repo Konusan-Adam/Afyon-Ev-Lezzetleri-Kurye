@@ -1,5 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
-import { canliFirebaseAktifMi, firebaseVeritabani } from '@/src/veritabani/FirebaseIstemcisi';
+import { mariaDbBelgeGetir } from '@/src/veritabani/MariaDbIstemcisi';
 import { guvenliHttpsAdresiMi } from './SurumKarsilastirici';
 
 export interface ApkKaynakAyarlari {
@@ -33,11 +32,10 @@ export async function apkKaynakAyarlariniGetir(): Promise<ApkKaynakAyarlari> {
     }
   }
 
-  if ((!githubDeposu || !canliSunucuAdresi) && canliFirebaseAktifMi()) {
+  if (!githubDeposu || !canliSunucuAdresi) {
     try {
-      const belge = await getDoc(doc(firebaseVeritabani, 'genel_ayarlar', 'apk_guncelleme'));
-      if (belge.exists()) {
-        const veri = belge.data() as Record<string, unknown>;
+      const veri = await mariaDbBelgeGetir<Record<string, unknown>>('genel_ayarlar', 'apk_guncelleme');
+      if (veri) {
         const fbDepo = String(veri.github_repo || veri.githubDeposu || '').trim();
         const fbSunucu = String(veri.canli_sunucu_url || veri.canliSunucuAdresi || '').trim();
         const fbApk = String(veri.apk_url || veri.dogrudanApkAdresi || '').trim();

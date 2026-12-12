@@ -1,6 +1,9 @@
 import { Kullanici } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { telefonGecerliMi } from '@/src/MalzemeCekmeceleri/Dogrulama/telefonDogrulayici';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { kuryeKayitSozlesmeleriniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
@@ -33,17 +36,24 @@ export async function veritabaninaKullaniciKaydet(
 
   const standartTelefon = telefonTemizle(yeniKullanici.telefon);
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      const mevcutlar = await koleksiyonGetir<any>('kullanicilar');
-      const kayitli = mevcutlar.find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
-      if (kayitli) {
-        console.warn('Bu telefon numarası ile zaten kayıtlı bir kullanıcı var:', standartTelefon);
-        return null;
-      }
-    } catch {
-      // Yoksay
+  const duzgunTelKontrol = standartTelefon.startsWith('0') ? standartTelefon : `0${standartTelefon}`;
+  try {
+    const dogrudan = await mariaDbBelgeGetir<any>('kullanicilar', `tel_${duzgunTelKontrol}`);
+    const eslesen =
+      dogrudan ||
+      (
+        await mariaDbSorgula<any>('kullanicilar', {
+          alan: 'telefon',
+          deger: duzgunTelKontrol,
+          maks: 5
+        })
+      )[0];
+    if (eslesen) {
+      console.warn('Bu telefon numarası ile zaten kayıtlı bir kullanıcı var:', standartTelefon);
+      return null;
     }
+  } catch {
+    // Yoksay
   }
 
   const temizSifre = String(yeniKullanici.sifre || '').trim();
@@ -90,12 +100,10 @@ export async function veritabaninaKullaniciKaydet(
     console.warn('Kurye kayıt hukuki damga uyarısı:', err);
   });
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('kullanicilar', kimlikId, kullaniciKaydi);
-    } catch (hata) {
-      console.warn('Firebase kurye kayıt hatası:', hata);
-    }
+  try {
+    await mariaDbBelgeKaydet('kullanicilar', kimlikId, kullaniciKaydi);
+  } catch (hata) {
+    console.warn('MariaDB kurye kayıt hatası:', hata);
   }
 
   return kullaniciKaydi;

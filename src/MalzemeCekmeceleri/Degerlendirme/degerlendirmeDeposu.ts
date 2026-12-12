@@ -1,5 +1,4 @@
 import { SiparisDegerlendirmesi } from './DegerlendirmeTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { koleksiyonGetir, belgeKaydet, belgeSil } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 const DEPOLAMA_ANAHTARI = 'afyon_ev_lezzetleri_degerlendirmeler_v1';
@@ -51,10 +50,6 @@ yerelDegerlendirmeler = yerelHafizadanYukle();
 // Canlı Firebase'den değerlendirmeleri arka planda çek ve senkronize et
 export async function canliDegerlendirmeleriCek(): Promise<SiparisDegerlendirmesi[]> {
   const silinenler = silinenleriGetir();
-
-  if (!canliFirebaseAktifMi()) {
-    return yerelDegerlendirmeler.filter(d => !silinenler.includes(d.kimlik));
-  }
 
   try {
     const fbDegerlendirmeler = await koleksiyonGetir<any>('degerlendirmeler');
@@ -146,13 +141,10 @@ export function degerlendirmeKaydet(
     // Depolama hatası toleransı
   }
 
-  // Canlı Firebase varsa veritabanına yaz
-  if (canliFirebaseAktifMi()) {
-    belgeKaydet('degerlendirmeler', olusturulan.kimlik, {
-      ...olusturulan,
-      olusturma_tarihi: new Date().toISOString()
-    }).catch(err => console.warn('Firebase değerlendirme kaydetme hatası:', err));
-  }
+  belgeKaydet('degerlendirmeler', olusturulan.kimlik, {
+    ...olusturulan,
+    olusturma_tarihi: new Date().toISOString()
+  }).catch(err => console.warn('MariaDB değerlendirme kaydetme hatası:', err));
 
   return olusturulan;
 }
@@ -162,12 +154,10 @@ export async function degerlendirmeOnayGuncelle(kimlik: string, onayliMi: boolea
   try {
     localStorage.setItem(DEPOLAMA_ANAHTARI, JSON.stringify(yerelDegerlendirmeler));
   } catch {}
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('degerlendirmeler', kimlik, { onayli_mi: onayliMi });
-    } catch (err) {
-      console.warn('Firebase onay güncelleme hatası:', err);
-    }
+  try {
+    await belgeKaydet('degerlendirmeler', kimlik, { onayli_mi: onayliMi });
+  } catch (err) {
+    console.warn('MariaDB onay güncelleme hatası:', err);
   }
   return true;
 }
@@ -177,12 +167,10 @@ export async function degerlendirmeDuzenle(kimlik: string, yeniMetin: string): P
   try {
     localStorage.setItem(DEPOLAMA_ANAHTARI, JSON.stringify(yerelDegerlendirmeler));
   } catch {}
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('degerlendirmeler', kimlik, { yorum_metni: yeniMetin });
-    } catch (err) {
-      console.warn('Firebase düzenleme hatası:', err);
-    }
+  try {
+    await belgeKaydet('degerlendirmeler', kimlik, { yorum_metni: yeniMetin });
+  } catch (err) {
+    console.warn('MariaDB düzenleme hatası:', err);
   }
   return true;
 }
@@ -193,12 +181,10 @@ export async function degerlendirmeSil(kimlik: string): Promise<boolean> {
   try {
     localStorage.setItem(DEPOLAMA_ANAHTARI, JSON.stringify(yerelDegerlendirmeler));
   } catch {}
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeSil('degerlendirmeler', kimlik);
-    } catch (err) {
-      console.warn('Firebase silme hatası:', err);
-    }
+  try {
+    await belgeSil('degerlendirmeler', kimlik);
+  } catch (err) {
+    console.warn('MariaDB silme hatası:', err);
   }
   return true;
 }

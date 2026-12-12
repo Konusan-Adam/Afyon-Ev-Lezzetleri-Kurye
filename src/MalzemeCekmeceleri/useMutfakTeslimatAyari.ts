@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbBelgeGetir, mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface MutfakTeslimatAyarTipi {
   minSiparisTutari: number;
@@ -29,17 +28,14 @@ export const useMutfakTeslimatAyari = (mutfakId: string) => {
 
   useEffect(() => {
     const yukle = async () => {
-      if (canliFirebaseAktifMi()) {
-        try {
-          const ayarlar = await koleksiyonGetir<any>('sistem_ayarlari');
-          const fbAyar = ayarlar.find((a) => a.id === belgeId);
-          if (fbAyar && fbAyar.minSiparisTutari) {
-            setAyar(fbAyar);
-            localStorage.setItem(anahtar, JSON.stringify(fbAyar));
-          }
-        } catch (err) {
-          console.warn('Firebase mutfak teslimat ayarı okuma hatası:', err);
+      try {
+        const fbAyar = await mariaDbBelgeGetir<any>('sistem_ayarlari', belgeId);
+        if (fbAyar && fbAyar.minSiparisTutari) {
+          setAyar(fbAyar);
+          localStorage.setItem(anahtar, JSON.stringify(fbAyar));
         }
+      } catch (err) {
+        console.warn('MariaDB mutfak teslimat ayarı okuma hatası:', err);
       }
     };
     yukle();
@@ -50,12 +46,10 @@ export const useMutfakTeslimatAyari = (mutfakId: string) => {
     localStorage.setItem(anahtar, JSON.stringify(yeni));
     window.dispatchEvent(new Event(`mutfak_teslimat_guncellendi_${mutfakId}`));
 
-    if (canliFirebaseAktifMi()) {
-      try {
-        await belgeKaydet('sistem_ayarlari', belgeId, yeni);
-      } catch (err) {
-        console.warn('Firebase mutfak teslimat ayarı kaydetme hatası:', err);
-      }
+    try {
+      await mariaDbBelgeKaydet('sistem_ayarlari', belgeId, yeni);
+    } catch (err) {
+      console.warn('MariaDB mutfak teslimat ayarı kaydetme hatası:', err);
     }
   };
 

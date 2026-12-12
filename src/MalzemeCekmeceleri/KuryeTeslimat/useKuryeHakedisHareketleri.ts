@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { limit, where } from 'firebase/firestore';
 import {
-  guvenliBelgeDinle,
-  guvenliSorguDinle
-} from './GuvenliFirestoreYardimcisi';
+  mariaDbBelgeDinle,
+  mariaDbSorguDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { yerelHakedisHareketleriniGetir } from './YerelHakedisDeposu';
 
 export interface HakedisHareketKaydi {
@@ -56,19 +55,25 @@ export function useKuryeHakedisHareketleri(kuryeId: string) {
     let aktif = true;
 
     const kolDurdur = kuryeId
-      ? guvenliSorguDinle<HakedisHareketKaydi>(
+      ? mariaDbSorguDinle<HakedisHareketKaydi>(
           'hakedis_hareketleri',
-          [where('kurye_id', '==', kuryeId), limit(60)],
+          { alan: 'kurye_id', deger: kuryeId, maks: 60 },
           (liste) => {
             if (aktif) hareketleriBirlestir(liste);
-          }
+          },
+          20000
         )
       : () => {};
 
     const kullaniciDurdur = kuryeId
-      ? guvenliBelgeDinle<any>('kullanicilar', kuryeId, (veri) => {
-          if (aktif && veri) setCanliKullaniciVerisi(veri);
-        })
+      ? mariaDbBelgeDinle<any>(
+          'kullanicilar',
+          kuryeId,
+          (veri) => {
+            if (aktif && veri) setCanliKullaniciVerisi(veri);
+          },
+          25000
+        )
       : () => {};
 
     const yerelYenile = () => hareketleriBirlestir([]);

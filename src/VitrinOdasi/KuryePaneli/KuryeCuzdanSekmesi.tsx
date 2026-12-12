@@ -17,8 +17,7 @@ import { useCanliHakedisTalepleri } from '@/src/MalzemeCekmeceleri/useCanliHaked
 import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
 import { useKuryeHakedisHareketleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeHakedisHareketleri';
 import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
 
 interface KuryeCuzdanSekmesiProps {
   kuryeId?: string;
@@ -131,9 +130,9 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
 
   const ibanKaydet = async () => {
     setIbanDuzenlemeModu(false);
-    if (kuryeId && canliFirebaseAktifMi()) {
+    if (kuryeId) {
       try {
-        await belgeKaydet('kullanicilar', kuryeId, {
+        await mariaDbBelgeKaydet('kullanicilar', kuryeId, {
           iban: iban.trim(),
           banka_adi: bankaAdi.trim(),
           banka_subesi: bankaSubesi.trim(),

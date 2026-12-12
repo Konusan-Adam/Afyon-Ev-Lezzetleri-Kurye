@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { limit, where } from 'firebase/firestore';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
+import { mariaDbSorguDinle, mariaDbSorgula } from '@/src/veritabani/MariaDbIstemcisi';
 import { yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { siparisIptalEt } from '@/src/MalzemeCekmeceleri/MutfakYonetimi/siparisIptalIslemleri';
 import {
@@ -9,7 +10,7 @@ import {
   kuryePinDogrulaVeTeslimEt,
   kuryeZamanAsimiKontrolEt
 } from './KuryePinServisi';
-import { guvenliSorguDinle, guvenliSorguGetir } from './GuvenliFirestoreYardimcisi';
+import { guvenliSorguDinle } from './GuvenliFirestoreYardimcisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
 export const useKuryeCanliPaketler = (
@@ -51,6 +52,8 @@ export const useKuryeCanliPaketler = (
 
     for (const tSip of tamamlananArsivRef.current) {
       if (tSip?.kaynak_koleksiyon === 'sube_siparisleri' || tSip?.sube_id) continue;
+      const durumKucuk = String(tSip?.durum || '').toLowerCase();
+      if (durumKucuk === 'iptal' || durumKucuk === 'iptal_edildi') continue;
       const kod = tSip.siparis_kodu || tSip.siparisKodu || tSip.id;
       if (kod) {
         const onceki = harita.get(kod) || {};
@@ -68,21 +71,34 @@ export const useKuryeCanliPaketler = (
   }, []);
 
   const tamamlananArsiviCek = useCallback(async () => {
-    if (!canliFirebaseAktifMi() || !kuryeId) return;
-    const liste = await guvenliSorguGetir<any>('tamamlanan_siparisler', [
-      where('kurye_id', '==', kuryeId),
-      limit(40)
-    ]);
+    if (!kuryeId) return;
+    const liste = await mariaDbSorgula<any>('tamamlanan_siparisler', {
+      alan: 'kurye_id',
+      deger: kuryeId,
+      maks: 50
+    });
     tamamlananArsivRef.current = liste;
     listeleriBirlestir();
   }, [kuryeId, listeleriBirlestir]);
 
   useEffect(() => {
     listeleriBirlestir();
-    tamamlananArsiviCek();
 
     let aktifHavuzAbonelik = () => {};
     let kuryeSiparisAbonelik = () => {};
+    let tamamlananAbonelik = () => {};
+
+    if (kuryeId) {
+      tamamlananAbonelik = mariaDbSorguDinle<any>(
+        'tamamlanan_siparisler',
+        { alan: 'kurye_id', deger: kuryeId, maks: 50 },
+        (liste) => {
+          tamamlananArsivRef.current = liste;
+          listeleriBirlestir();
+        },
+        20000
+      );
+    }
 
     if (canliFirebaseAktifMi()) {
       aktifHavuzAbonelik = guvenliSorguDinle<any>(
@@ -131,6 +147,7 @@ export const useKuryeCanliPaketler = (
       clearInterval(zamanAsimiInterval);
       aktifHavuzAbonelik();
       kuryeSiparisAbonelik();
+      tamamlananAbonelik();
       window.removeEventListener('afyon_siparis_durum_degisti', yerelDurumDinle);
       window.removeEventListener('afyon_siparis_eklendi', yerelDurumDinle);
       window.removeEventListener('afyon_hakedis_guncellendi', hakedisDinle);
@@ -185,8 +202,10 @@ export const useKuryeCanliPaketler = (
     const tamamlandiMi =
       durum === 'teslim_edildi' ||
       durum === 'iptal' ||
+      durum === 'iptal_edildi' ||
       asama === 'teslim_edildi' ||
-      asama === 'iptal';
+      asama === 'iptal' ||
+      asama === 'iptal_edildi';
 
     if (!hazirMi || tamamlandiMi) return false;
 

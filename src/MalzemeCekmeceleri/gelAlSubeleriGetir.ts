@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { GelAlSubesi } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonGetir, koleksiyonuCanliDinle, belgeKaydet, belgeSil } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { koleksiyonuCanliDinle, belgeKaydet, belgeSil } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export const BASLANGIC_GEL_AL_SUBELERI: GelAlSubesi[] = [
   {
@@ -42,44 +41,24 @@ export function gelAlSubeleriGetir(): {
 
   useEffect(() => {
     let iptal = false;
-    let dinlemeDurdur = () => {};
+    let tohumDenedi = false;
 
-    async function yukle() {
-      if (canliFirebaseAktifMi()) {
-        try {
-          const fbSubeler = await koleksiyonGetir<GelAlSubesi>('gel_al_subeleri');
-          if (iptal) return;
-          if (fbSubeler && fbSubeler.length > 0) {
-            setSubeler(fbSubeler);
-          } else {
-            // İlk kez açılıyorsa Firestore'a tohumla
-            for (const s of BASLANGIC_GEL_AL_SUBELERI) {
-              if (s.id) {
-                await belgeKaydet('gel_al_subeleri', s.id, s);
-              }
-            }
-            setSubeler(BASLANGIC_GEL_AL_SUBELERI);
+    const dinlemeDurdur = koleksiyonuCanliDinle<GelAlSubesi>('gel_al_subeleri', async (guncelSubeler) => {
+      if (iptal) return;
+      if (guncelSubeler && guncelSubeler.length > 0) {
+        setSubeler(guncelSubeler);
+      } else if (!tohumDenedi) {
+        tohumDenedi = true;
+        for (const s of BASLANGIC_GEL_AL_SUBELERI) {
+          if (s.id) {
+            await belgeKaydet('gel_al_subeleri', s.id, s);
           }
-
-          // Canlı dinleme başlat
-          dinlemeDurdur = koleksiyonuCanliDinle<GelAlSubesi>('gel_al_subeleri', (guncelSubeler) => {
-            if (guncelSubeler && guncelSubeler.length > 0) {
-              setSubeler(guncelSubeler);
-            }
-          });
-        } catch (hata) {
-          console.warn("Gel-Al şubeleri çekilirken hata:", hata);
-          setSubeler(BASLANGIC_GEL_AL_SUBELERI);
-        } finally {
-          if (!iptal) setYukleniyor(false);
         }
-      } else {
-        setSubeler(BASLANGIC_GEL_AL_SUBELERI);
-        setYukleniyor(false);
+        if (!iptal) setSubeler(BASLANGIC_GEL_AL_SUBELERI);
       }
-    }
+      if (!iptal) setYukleniyor(false);
+    });
 
-    yukle();
     return () => {
       iptal = true;
       dinlemeDurdur();
@@ -95,45 +74,30 @@ export function gelAlSubeleriGetir(): {
       acik_mi: yeniSube.acik_mi !== false
     };
 
-    if (canliFirebaseAktifMi()) {
-      const basarili = await belgeKaydet('gel_al_subeleri', id, veri);
-      if (basarili) {
-        setSubeler(eski => [...eski, veri]);
-        return true;
-      }
-      return false;
-    } else {
+    const basarili = await belgeKaydet('gel_al_subeleri', id, veri);
+    if (basarili) {
       setSubeler(eski => [...eski, veri]);
       return true;
     }
+    return false;
   };
 
   const subeGuncelle = async (subeId: string, guncelVeri: Partial<GelAlSubesi>): Promise<boolean> => {
-    if (canliFirebaseAktifMi()) {
-      const basarili = await belgeKaydet('gel_al_subeleri', subeId, guncelVeri);
-      if (basarili) {
-        setSubeler(eski => eski.map(s => (s.id === subeId || s.kimlik === subeId) ? { ...s, ...guncelVeri } : s));
-        return true;
-      }
-      return false;
-    } else {
+    const basarili = await belgeKaydet('gel_al_subeleri', subeId, guncelVeri);
+    if (basarili) {
       setSubeler(eski => eski.map(s => (s.id === subeId || s.kimlik === subeId) ? { ...s, ...guncelVeri } : s));
       return true;
     }
+    return false;
   };
 
   const subeSil = async (subeId: string): Promise<boolean> => {
-    if (canliFirebaseAktifMi()) {
-      const basarili = await belgeSil('gel_al_subeleri', subeId);
-      if (basarili) {
-        setSubeler(eski => eski.filter(s => s.id !== subeId && s.kimlik !== subeId));
-        return true;
-      }
-      return false;
-    } else {
+    const basarili = await belgeSil('gel_al_subeleri', subeId);
+    if (basarili) {
       setSubeler(eski => eski.filter(s => s.id !== subeId && s.kimlik !== subeId));
       return true;
     }
+    return false;
   };
 
   return { subeler, yukleniyor, subeEkle, subeGuncelle, subeSil };

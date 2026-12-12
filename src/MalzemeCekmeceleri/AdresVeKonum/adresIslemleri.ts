@@ -1,5 +1,4 @@
 import { MusteriAdresi } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { belgeKaydet, belgeSil, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 const YEREL_ADRES_ANAHTARI = 'afyon_kayitli_adresler_v1';
@@ -24,32 +23,28 @@ function yerelAdresleriKaydet(adresler: MusteriAdresi[]) {
 let geciciAdresDeposu: MusteriAdresi[] = yerelAdresleriYukle();
 
 export async function veritabanindanAdresleriGetir(musteriKimligi: string): Promise<MusteriAdresi[]> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      const fbAdresler = await koleksiyonGetir<MusteriAdresi>('musteri_adresleri');
-      if (fbAdresler && Array.isArray(fbAdresler)) {
-        const filtrelenmis = fbAdresler.filter((a) => {
-          if (!musteriKimligi || musteriKimligi === 'misafir') {
-            return !a.musteri_kimligi || a.musteri_kimligi === 'misafir';
-          }
-          return a.musteri_kimligi === musteriKimligi;
-        });
-
-        // Firebase'den adresler geldiyse yerel önbelleğe de güncelle
-        if (filtrelenmis.length > 0) {
-          geciciAdresDeposu = filtrelenmis;
-          yerelAdresleriKaydet(filtrelenmis);
-          return filtrelenmis;
+  try {
+    const fbAdresler = await koleksiyonGetir<MusteriAdresi>('musteri_adresleri');
+    if (fbAdresler && Array.isArray(fbAdresler)) {
+      const filtrelenmis = fbAdresler.filter((a) => {
+        if (!musteriKimligi || musteriKimligi === 'misafir') {
+          return !a.musteri_kimligi || a.musteri_kimligi === 'misafir';
         }
+        return a.musteri_kimligi === musteriKimligi;
+      });
 
-        // Eğer kullanıcıya özel yoksa ama Firebase'de adresler varsa onları dön
-        if (fbAdresler.length > 0 && (!musteriKimligi || musteriKimligi === 'misafir')) {
-          return fbAdresler;
-        }
+      if (filtrelenmis.length > 0) {
+        geciciAdresDeposu = filtrelenmis;
+        yerelAdresleriKaydet(filtrelenmis);
+        return filtrelenmis;
       }
-    } catch (hata) {
-      console.warn('Firebase adres çekme hatası:', hata);
+
+      if (fbAdresler.length > 0 && (!musteriKimligi || musteriKimligi === 'misafir')) {
+        return fbAdresler;
+      }
     }
+  } catch (hata) {
+    console.warn('MariaDB adres çekme hatası:', hata);
   }
 
   // Çevrimdışı yedek
@@ -74,12 +69,10 @@ export async function veritabaninaYeniAdresEkle(
   geciciAdresDeposu.push(olusturulan);
   yerelAdresleriKaydet(geciciAdresDeposu);
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('musteri_adresleri', kimlik, olusturulan);
-    } catch (hata) {
-      console.warn('Firebase adres ekleme hatası:', hata);
-    }
+  try {
+    await belgeKaydet('musteri_adresleri', kimlik, olusturulan);
+  } catch (hata) {
+    console.warn('MariaDB adres ekleme hatası:', hata);
   }
 
   return olusturulan;
@@ -94,12 +87,10 @@ export async function veritabanindaVarsayilanAdresYap(
   });
   yerelAdresleriKaydet(geciciAdresDeposu);
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('musteri_adresleri', adresKimligi, { varsayilan_mi: true });
-    } catch (hata) {
-      console.warn('Firebase varsayılan adres güncelleme hatası:', hata);
-    }
+  try {
+    await belgeKaydet('musteri_adresleri', adresKimligi, { varsayilan_mi: true });
+  } catch (hata) {
+    console.warn('MariaDB varsayılan adres güncelleme hatası:', hata);
   }
 
   return true;
@@ -131,14 +122,10 @@ export async function veritabanindanAdresSil(adresKimligi: string): Promise<bool
     }
   } catch {}
 
-  // Firebase koleksiyonundan sil
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeSil('musteri_adresleri', adresKimligi);
-      console.log('Firebase adres silme başarılı');
-    } catch (hata) {
-      console.error('Firebase adres silme hatası:', hata);
-    }
+  try {
+    await belgeSil('musteri_adresleri', adresKimligi);
+  } catch (hata) {
+    console.error('MariaDB adres silme hatası:', hata);
   }
 
   return true;

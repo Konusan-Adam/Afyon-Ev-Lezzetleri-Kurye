@@ -1,17 +1,15 @@
-import { collection, limit, onSnapshot } from 'firebase/firestore';
 import {
   HukukiSozlesme,
   HukukiOnayLogu,
   CerezTercihleri,
   SozlesmeKonumu
 } from './tipler';
-import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import {
-  koleksiyonGetir,
-  belgeKaydet,
-  belgeSil
-} from '@/src/veritabani/FirebaseKoleksiyonServisi';
-import { guvenliSorguGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil,
+  mariaDbKoleksiyonDinle,
+  mariaDbKoleksiyonGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 const YEREL_LOGLAR_ANAHTARI = 'afyon_hukuki_onay_loglari_v2';
 const YEREL_CEREZ_ANAHTARI = 'afyon_cerez_tercihleri_v1';
@@ -65,7 +63,7 @@ function sozlesmeleriSirala(liste: HukukiSozlesme[]): HukukiSozlesme[] {
 }
 
 /**
- * Tek gerçek kaynak olan Firestore `sozlesmeler` belgesinin ilgili ekrana uyup uymadığını kontrol eder.
+ * Tek gerçek kaynak olan MariaDB `sozlesmeler` belgesinin ilgili ekrana uyup uymadığını kontrol eder.
  * `aktifMi === false` ise tüm kayıt/onay ekranlarında gizlenir.
  */
 export function sozlesmeEkranUygunMu(
@@ -137,8 +135,7 @@ export function sozlesmeEkranUygunMu(
 }
 
 /**
- * Firestore `sozlesmeler` koleksiyonunu `onSnapshot` ile canlı dinler.
- * Tek gerçek kaynak Firestore veritabanıdır; Admin panelinden eklenen/güncellenen sözleşmeler anında yansır.
+ * MariaDB `sozlesmeler` koleksiyonunu görünür sekmede makul aralıkla (30 sn) ve yazma sonrası yerel yenilemeyle dinler.
  */
 export function sozlesmeleriCanliDinle(
   geriCagirim: (sozlesmeler: HukukiSozlesme[]) => void,
@@ -146,58 +143,26 @@ export function sozlesmeleriCanliDinle(
 ): () => void {
   eskiYerelSozlesmeOnbelleginiTemizle();
 
-  if (!canliFirebaseAktifMi()) {
-    bellektekiSozlesmeler = {};
-    geriCagirim([]);
-    if (hataGeriCagirim) {
-      hataGeriCagirim('Canlı Firestore yapılandırması aktif değil; sözleşmeler yüklenemedi.');
-    }
-    return () => {};
-  }
-
   try {
-    const kolRef = collection(db, 'sozlesmeler');
-    return onSnapshot(
-      kolRef,
-      (snap) => {
+    return mariaDbKoleksiyonDinle<Record<string, any>>(
+      'sozlesmeler',
+      (kayitlar) => {
         const yeniHarita: Record<string, HukukiSozlesme> = {};
         const liste: HukukiSozlesme[] = [];
 
-        snap.forEach((belge) => {
-          const sozlesme = belgeyiSozlesmeyeDonustur(belge.data(), belge.id);
+        for (const kayit of kayitlar || []) {
+          const sozlesme = belgeyiSozlesmeyeDonustur(kayit, String(kayit.id || kayit.tur || ''));
           if (sozlesme.tur) {
             yeniHarita[sozlesme.tur] = sozlesme;
             liste.push(sozlesme);
           }
-        });
+        }
 
         bellektekiSozlesmeler = yeniHarita;
         geriCagirim(sozlesmeleriSirala(liste));
       },
-      (hata) => {
-        bellektekiSozlesmeler = {};
-        geriCagirim([]);
-        const mesaj = hata instanceof Error ? hata.message : String(hata);
-        const kod = (hata as { code?: string })?.code || '';
-        console.warn('Firestore sozlesmeler dinleme hatası:', kod, mesaj);
-        if (hataGeriCagirim) {
-          if (
-            kod === 'resource-exhausted' ||
-            mesaj.includes('Quota exceeded') ||
-            mesaj.includes('RESOURCE_EXHAUSTED')
-          ) {
-            hataGeriCagirim(
-              'Firestore günlük kullanım kotası doldu (Quota exceeded). Kota sıfırlandığında sözleşmeler otomatik yüklenecektir.'
-            );
-          } else if (kod === 'not-found' || mesaj.includes('NOT_FOUND') || mesaj.includes('does not exist')) {
-            hataGeriCagirim(
-              'Firestore veritabanı bulunamadı. Lütfen yapılandırılmış Firestore veritabanı kimliğini kontrol ediniz.'
-            );
-          } else {
-            hataGeriCagirim('Firestore sözleşmeler koleksiyonu okunamadı.');
-          }
-        }
-      }
+      100,
+      30000
     );
   } catch (hata) {
     bellektekiSozlesmeler = {};
@@ -212,21 +177,17 @@ export function sozlesmeleriCanliDinle(
 }
 
 /**
- * Tek seferlik canlı Firestore `sozlesmeler` okuma yardımcısı.
+ * Tek seferlik MariaDB `sozlesmeler` okuma yardımcısı.
  */
 export async function firestoreSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
   eskiYerelSozlesmeOnbelleginiTemizle();
-  if (!canliFirebaseAktifMi()) {
-    bellektekiSozlesmeler = {};
-    return [];
-  }
 
   try {
-    const fbSozlesmeler = await koleksiyonGetir<Record<string, any>>('sozlesmeler');
+    const dbSozlesmeler = await mariaDbKoleksiyonGetir<Record<string, any>>('sozlesmeler', 100);
     const yeniHarita: Record<string, HukukiSozlesme> = {};
     const liste: HukukiSozlesme[] = [];
 
-    for (const kayit of fbSozlesmeler) {
+    for (const kayit of dbSozlesmeler) {
       const sozlesme = belgeyiSozlesmeyeDonustur(kayit, String(kayit.id || kayit.tur || ''));
       if (!sozlesme.tur) continue;
       yeniHarita[sozlesme.tur] = sozlesme;
@@ -236,14 +197,14 @@ export async function firestoreSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
     bellektekiSozlesmeler = yeniHarita;
     return sozlesmeleriSirala(liste);
   } catch (hata) {
-    console.warn('Firestore sozlesmeler okuma hatası:', hata);
+    console.warn('MariaDB sozlesmeler okuma hatası:', hata);
     bellektekiSozlesmeler = {};
     return [];
   }
 }
 
 /**
- * Bellekteki son `onSnapshot` sözleşme haritasını döner (sabit veya localStorage yedeği yoktur).
+ * Bellekteki son sözleşme haritasını döner.
  */
 export const hukukiSozlesmeleriGetir = (): Record<string, HukukiSozlesme> => {
   return { ...bellektekiSozlesmeler };
@@ -257,19 +218,17 @@ export const hukukiSozlesmeleriCanliSenkronizeEt = async (): Promise<
 };
 
 export const sozlesmeGuncelle = async (sozlesme: HukukiSozlesme): Promise<boolean> => {
-  if (!canliFirebaseAktifMi()) return false;
   const guncelSozlesme: HukukiSozlesme = {
     ...sozlesme,
     guncellenmeTarihi: new Date().toISOString().split('T')[0],
     aktifMi: sozlesme.aktifMi !== false
   };
-  return belgeKaydet('sozlesmeler', sozlesme.tur, guncelSozlesme);
+  return mariaDbBelgeKaydet('sozlesmeler', sozlesme.tur, guncelSozlesme, true);
 };
 
 export const yeniSozlesmeEkle = async (
   sozlesme: Omit<HukukiSozlesme, 'guncellenmeTarihi' | 'silinebilirMi'>
 ): Promise<boolean> => {
-  if (!canliFirebaseAktifMi()) return false;
   const kod = sozlesme.tur.trim().toLowerCase().replace(/\s+/g, '_');
   const yeni: HukukiSozlesme = {
     ...sozlesme,
@@ -278,12 +237,11 @@ export const yeniSozlesmeEkle = async (
     aktifMi: sozlesme.aktifMi !== false,
     silinebilirMi: true
   };
-  return belgeKaydet('sozlesmeler', kod, yeni);
+  return mariaDbBelgeKaydet('sozlesmeler', kod, yeni, true);
 };
 
 export const sozlesmeSil = async (tur: string): Promise<boolean> => {
-  if (!canliFirebaseAktifMi()) return false;
-  return belgeSil('sozlesmeler', tur);
+  return mariaDbBelgeSil('sozlesmeler', tur);
 };
 
 export const hukukiLoglariGetir = (): HukukiOnayLogu[] => {
@@ -299,17 +257,15 @@ export const hukukiLoglariGetir = (): HukukiOnayLogu[] => {
 };
 
 export const hukukiLoglariCanliGetir = async (): Promise<HukukiOnayLogu[]> => {
-  if (canliFirebaseAktifMi()) {
-    try {
-      const fbLoglar = await guvenliSorguGetir<HukukiOnayLogu>('hukuki_onay_loglari', [limit(60)]);
-      if (fbLoglar && fbLoglar.length > 0) {
-        fbLoglar.sort((a, b) => (b.kimlik > a.kimlik ? 1 : -1));
-        localStorage.setItem(YEREL_LOGLAR_ANAHTARI, JSON.stringify(fbLoglar));
-        return fbLoglar;
-      }
-    } catch {
-      // Yoksay
+  try {
+    const dbLoglar = await mariaDbKoleksiyonGetir<HukukiOnayLogu>('hukuki_onay_loglari', 60);
+    if (dbLoglar && dbLoglar.length > 0) {
+      dbLoglar.sort((a, b) => (b.kimlik > a.kimlik ? 1 : -1));
+      localStorage.setItem(YEREL_LOGLAR_ANAHTARI, JSON.stringify(dbLoglar));
+      return dbLoglar;
     }
+  } catch {
+    // Yoksay
   }
   return hukukiLoglariGetir();
 };
@@ -332,9 +288,7 @@ export const hukukiLogKaydet = (
     if (mevcut.length > 500) mevcut.pop();
     localStorage.setItem(YEREL_LOGLAR_ANAHTARI, JSON.stringify(mevcut));
 
-    if (canliFirebaseAktifMi()) {
-      belgeKaydet('hukuki_onay_loglari', yeniLog.kimlik, yeniLog).catch(() => {});
-    }
+    mariaDbBelgeKaydet('hukuki_onay_loglari', yeniLog.kimlik, yeniLog, true).catch(() => {});
   } catch (e) {
     console.error('Hukuki log yazılamadı:', e);
   }

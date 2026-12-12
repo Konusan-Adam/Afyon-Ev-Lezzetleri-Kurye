@@ -1,4 +1,3 @@
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { belgeKaydet, koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export interface CokluMenuKaydi {
@@ -20,29 +19,25 @@ export async function cokluMenuDurumGuncelle(
 ): Promise<boolean> {
   const onayliMi = onayDurumu === 'onaylandi';
 
-  if (canliFirebaseAktifMi()) {
-    try {
-      const basarili = await belgeKaydet('coklu_menuler', menuId, {
-        onay_durumu: onayDurumu,
-        onayli_mi: onayliMi,
-        guncellenme_tarihi: new Date().toISOString()
-      });
-      return basarili;
-    } catch (err) {
-      console.warn('Çoklu menü durum güncelleme hatası:', err);
-    }
+  try {
+    const basarili = await belgeKaydet('coklu_menuler', menuId, {
+      onay_durumu: onayDurumu,
+      onayli_mi: onayliMi,
+      guncellenme_tarihi: new Date().toISOString()
+    });
+    return basarili;
+  } catch (err) {
+    console.warn('Çoklu menü durum güncelleme hatası:', err);
   }
   return false;
 }
 
 export async function cokluMenuleriGetir(): Promise<CokluMenuKaydi[]> {
-  if (canliFirebaseAktifMi()) {
-    try {
-      const list = await koleksiyonGetir<CokluMenuKaydi>('coklu_menuler');
-      return list || [];
-    } catch (err) {
-      console.warn('Çoklu menüler çekilirken hata:', err);
-    }
+  try {
+    const list = await koleksiyonGetir<CokluMenuKaydi>('coklu_menuler');
+    return list || [];
+  } catch (err) {
+    console.warn('Çoklu menüler çekilirken hata:', err);
   }
   return [];
 }
@@ -55,7 +50,6 @@ export async function bekleyenCokluMenuleriGetir(): Promise<CokluMenuKaydi[]> {
 export function cokluMenuleriCanliDinle(
   geriCagirim: (menuler: CokluMenuKaydi[]) => void
 ): () => void {
-  if (!canliFirebaseAktifMi()) return () => {};
   return koleksiyonuCanliDinle<CokluMenuKaydi>('coklu_menuler', (veriler) => {
     geriCagirim(veriler || []);
   });

@@ -1,15 +1,13 @@
 import { useState, useEffect } from 'react';
 import { KategoriTipi } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export const useKategoriler = () => {
   const [kategoriler, setKategoriler] = useState<KategoriTipi[]>([]);
   const [yukleniyor, setYukleniyor] = useState(true);
 
   useEffect(() => {
-    let dinlemeDurdur = () => {};
-
+    let aktif = true;
     const veriSirala = (liste: KategoriTipi[]) => {
       const gorulen = new Set<string>();
       const tekiller: KategoriTipi[] = [];
@@ -24,30 +22,14 @@ export const useKategoriler = () => {
       return tekiller.sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
     };
 
-    const veriGetir = async () => {
-      setYukleniyor(true);
-      try {
-        if (canliFirebaseAktifMi()) {
-          const fb = await koleksiyonGetir<KategoriTipi>('kategoriler');
-          setKategoriler(veriSirala(fb || []));
-
-          dinlemeDurdur = koleksiyonuCanliDinle<KategoriTipi>('kategoriler', (guncelFb) => {
-            setKategoriler(veriSirala(guncelFb || []));
-          });
-        } else {
-          setKategoriler([]);
-        }
-      } catch (err) {
-        console.warn('Kategori getirme uyarısı:', err);
-        setKategoriler([]);
-      } finally {
-        setYukleniyor(false);
-      }
-    };
-
-    veriGetir();
+    const dinlemeDurdur = koleksiyonuCanliDinle<KategoriTipi>('kategoriler', (guncelFb) => {
+      if (!aktif) return;
+      setKategoriler(veriSirala(guncelFb || []));
+      setYukleniyor(false);
+    });
 
     return () => {
+      aktif = false;
       dinlemeDurdur();
     };
   }, []);

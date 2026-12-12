@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Yemek } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 function mutfakIdEslesiyorMu(yemekMutfakId?: string, hedefMutfakId?: string): boolean {
@@ -28,16 +27,14 @@ export function mutfakYemekleriGetir(mutfakId?: string) {
       setYukleniyor(true);
       let tumYemekler: Yemek[] = [];
 
-      if (canliFirebaseAktifMi()) {
-        try {
-          const fbYemekler = await koleksiyonGetir<Yemek>('yemekler');
-          if (fbYemekler && fbYemekler.length > 0) {
-            tumYemekler = fbYemekler;
-          }
-        } catch (err: any) {
-          console.warn('Firebase mutfak yemekleri getirme uyarısı:', err);
-          if (!iptal) setHata(err?.message || 'Yemekler alınamadı');
+      try {
+        const fbYemekler = await koleksiyonGetir<Yemek>('yemekler');
+        if (fbYemekler && fbYemekler.length > 0) {
+          tumYemekler = fbYemekler;
         }
+      } catch (err: any) {
+        console.warn('MariaDB mutfak yemekleri getirme uyarısı:', err);
+        if (!iptal) setHata(err?.message || 'Yemekler alınamadı');
       }
 
       if (!iptal) {

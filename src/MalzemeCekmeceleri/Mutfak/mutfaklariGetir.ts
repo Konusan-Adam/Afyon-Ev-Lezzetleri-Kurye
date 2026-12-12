@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Mutfak } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir, koleksiyonuCanliDinle, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export function mutfakOnayliMi(m: any): boolean {
   if (!m) return false;
@@ -22,22 +22,20 @@ export function mutfaklariGetir() {
     async function getir() {
       setYukleniyor(true);
       try {
-        if (canliFirebaseAktifMi()) {
-          const fbMutfaklar = await koleksiyonGetir<Mutfak>('mutfaklar');
-          if (!iptal) {
-            setMutfaklar(fbMutfaklar.filter(mutfakOnayliMi));
-            setYukleniyor(false);
-          }
-
-          dinlemeDurdur = koleksiyonuCanliDinle<Mutfak>('mutfaklar', (guncelMutfaklar) => {
-            if (!iptal && guncelMutfaklar) {
-              setMutfaklar(guncelMutfaklar.filter(mutfakOnayliMi));
-            }
-          });
+        const fbMutfaklar = await koleksiyonGetir<Mutfak>('mutfaklar');
+        if (!iptal) {
+          setMutfaklar(fbMutfaklar.filter(mutfakOnayliMi));
+          setYukleniyor(false);
         }
+
+        dinlemeDurdur = koleksiyonuCanliDinle<Mutfak>('mutfaklar', (guncelMutfaklar) => {
+          if (!iptal && guncelMutfaklar) {
+            setMutfaklar(guncelMutfaklar.filter(mutfakOnayliMi));
+          }
+        });
       } catch (err: any) {
         if (!iptal) {
-          console.error('Firebase mutfak çekme hatası:', err);
+          console.error('MariaDB mutfak çekme hatası:', err);
           setHata('Mutfaklar getirilirken hata oluştu');
           setYukleniyor(false);
         }

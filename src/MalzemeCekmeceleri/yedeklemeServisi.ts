@@ -1,4 +1,3 @@
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export interface YedeklemeAyarlari {
@@ -51,16 +50,25 @@ export const otomatikYedeklemeGerekiyorMu = (ayarlar: YedeklemeAyarlari): boolea
 };
 
 export const tumVeritabaniPaketiniOlustur = async () => {
-  const koleksiyonlar = ['mutfaklar', 'yemekler', 'kullanicilar', 'siparisler', 'kategoriler', 'kampanyalar', 'gel_al_subeleri', 'hukuki_onay_loglari', 'sozlesmeler'];
+  const koleksiyonlar = [
+    'mutfaklar',
+    'yemekler',
+    'kullanicilar',
+    'siparisler',
+    'tamamlanan_siparisler',
+    'kategoriler',
+    'kampanyalar',
+    'gel_al_subeleri',
+    'hukuki_onay_loglari',
+    'sozlesmeler'
+  ];
   const paket: Record<string, any[]> = {};
   const ozet: Record<string, number> = {};
 
   for (const kol of koleksiyonlar) {
-    if (canliFirebaseAktifMi()) {
-        const veriler = await koleksiyonGetir<any>(kol);
-        paket[kol] = veriler || [];
-        ozet[kol] = (veriler || []).length;
-    }
+    const veriler = await koleksiyonGetir<any>(kol);
+    paket[kol] = veriler || [];
+    ozet[kol] = (veriler || []).length;
   }
   return { platform: 'Afyon Ev Lezzetleri', veriPaketi: paket, kayitIstatistikleri: ozet };
 };

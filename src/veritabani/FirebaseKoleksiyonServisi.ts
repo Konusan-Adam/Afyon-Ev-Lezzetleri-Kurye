@@ -1,21 +1,34 @@
-import { 
-  collection, 
-  getDocs, 
+import {
+  collection,
+  getDocs,
   getDoc,
-  doc, 
-  setDoc, 
+  doc,
+  setDoc,
   addDoc,
   deleteDoc,
   onSnapshot
 } from 'firebase/firestore';
 import { firebaseVeritabani, canliFirebaseAktifMi } from './FirebaseIstemcisi';
 import { firestoreHatasiniYonet, IslemTipi } from './FirebaseHataYoneticisi';
+import { firestoreKoleksiyonuMu } from './HibritVeritabaniHaritasi';
+import {
+  mariaDbBelgeEkle,
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil,
+  mariaDbKoleksiyonDinle,
+  mariaDbKoleksiyonGetir
+} from './MariaDbIstemcisi';
 export { canliFirebaseAktifMi };
 
 function yetkiHatasiMi(hata: unknown): boolean {
   if (!hata) return false;
   const mesaj = hata instanceof Error ? hata.message : String(hata);
-  return mesaj.includes('permission') || mesaj.includes('insufficient') || (hata as any)?.code === 'permission-denied';
+  return (
+    mesaj.includes('permission') ||
+    mesaj.includes('insufficient') ||
+    (hata as any)?.code === 'permission-denied'
+  );
 }
 
 function tanimsizAlanlariTemizle(obj: any): any {
@@ -31,7 +44,11 @@ function tanimsizAlanlariTemizle(obj: any): any {
   return sonuc;
 }
 
-export async function koleksiyonGetir<T>(koleksiyonAdi: string): Promise<T[]> {
+export async function koleksiyonGetir<T>(koleksiyonAdi: string, maks: number = 200): Promise<T[]> {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, maks);
+  }
+  if (!canliFirebaseAktifMi()) return [];
   try {
     const kolRef = collection(firebaseVeritabani, koleksiyonAdi);
     const snap = await getDocs(kolRef);
@@ -49,10 +66,14 @@ export function koleksiyonuCanliDinle<T>(
   koleksiyonAdi: string,
   geriCagirim: (veriler: T[]) => void
 ): () => void {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbKoleksiyonDinle<T>(koleksiyonAdi, geriCagirim);
+  }
+  if (!canliFirebaseAktifMi()) return () => {};
   try {
     const kolRef = collection(firebaseVeritabani, koleksiyonAdi);
     return onSnapshot(
-      kolRef, 
+      kolRef,
       (snap) => {
         const veriler = snap.docs.map((d) => ({ id: d.id, ...d.data() } as T));
         geriCagirim(veriler);
@@ -70,11 +91,20 @@ export function koleksiyonuCanliDinle<T>(
   }
 }
 
-export async function belgeKaydet(koleksiyonAdi: string, belgeId: string, veri: any): Promise<boolean> {
+export async function belgeKaydet(
+  koleksiyonAdi: string,
+  belgeId: string,
+  veri: any,
+  merge: boolean = true
+): Promise<boolean> {
   const temizVeri = tanimsizAlanlariTemizle(veri);
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeKaydet(koleksiyonAdi, belgeId, temizVeri, merge);
+  }
+  if (!canliFirebaseAktifMi()) return false;
   try {
     const docRef = doc(firebaseVeritabani, koleksiyonAdi, belgeId);
-    await setDoc(docRef, temizVeri, { merge: true });
+    await setDoc(docRef, temizVeri, merge ? { merge: true } : {});
     return true;
   } catch (hata) {
     if (yetkiHatasiMi(hata)) {
@@ -86,6 +116,10 @@ export async function belgeKaydet(koleksiyonAdi: string, belgeId: string, veri: 
 }
 
 export async function belgeGetir<T>(koleksiyonAdi: string, belgeId: string): Promise<T | null> {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeGetir<T>(koleksiyonAdi, belgeId);
+  }
+  if (!canliFirebaseAktifMi()) return null;
   try {
     const docRef = doc(firebaseVeritabani, koleksiyonAdi, belgeId);
     const docSnap = await getDoc(docRef);
@@ -103,6 +137,10 @@ export async function belgeGetir<T>(koleksiyonAdi: string, belgeId: string): Pro
 }
 
 export async function belgeSil(koleksiyonAdi: string, belgeId: string): Promise<boolean> {
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeSil(koleksiyonAdi, belgeId);
+  }
+  if (!canliFirebaseAktifMi()) return false;
   try {
     const docRef = doc(firebaseVeritabani, koleksiyonAdi, belgeId);
     await deleteDoc(docRef);
@@ -118,6 +156,10 @@ export async function belgeSil(koleksiyonAdi: string, belgeId: string): Promise<
 
 export async function belgeEkle(koleksiyonAdi: string, veri: any): Promise<string | null> {
   const temizVeri = tanimsizAlanlariTemizle(veri);
+  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
+    return mariaDbBelgeEkle(koleksiyonAdi, temizVeri);
+  }
+  if (!canliFirebaseAktifMi()) return null;
   try {
     const kolRef = collection(firebaseVeritabani, koleksiyonAdi);
     const docRef = await addDoc(kolRef, temizVeri);

@@ -1,5 +1,4 @@
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbBelgeGetir, mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
 import { veritabaninaYeniAdresEkle } from '@/src/MalzemeCekmeceleri/AdresVeKonum/adresIslemleri';
 
 export interface MisafirProfili {
@@ -41,17 +40,13 @@ export async function misafirProfiliniGetir(telefon: string): Promise<MisafirPro
     return yerel[temiz];
   }
 
-  // 2. Canlı Firebase veritabanından sorgula
-  if (canliFirebaseAktifMi()) {
-    try {
-      const fbMisafirler = await koleksiyonGetir<MisafirProfili>('misafir_kullanicilar');
-      const bulunan = fbMisafirler.find((m) => m.telefon === temiz);
-      if (bulunan) {
-        yerelMisafirKaydet(bulunan);
-        return bulunan;
-      }
-    } catch {}
-  }
+  try {
+    const bulunan = await mariaDbBelgeGetir<MisafirProfili>('misafir_kullanicilar', temiz);
+    if (bulunan) {
+      yerelMisafirKaydet(bulunan);
+      return bulunan;
+    }
+  } catch {}
 
   return null;
 }
@@ -84,13 +79,10 @@ export async function misafirProfiliniKaydetVeGuncelle(
   // Yerel hafızaya kaydet
   yerelMisafirKaydet(profil);
 
-  // Canlı Firebase veritabanına yaz
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('misafir_kullanicilar', temiz, profil);
-    } catch (err) {
-      console.warn('Misafir kullanıcı kaydetme hatası:', err);
-    }
+  try {
+    await mariaDbBelgeKaydet('misafir_kullanicilar', temiz, profil);
+  } catch (err) {
+    console.warn('Misafir kullanıcı kaydetme hatası:', err);
   }
 
   // musteri_adresleri tablosuna da kaydet

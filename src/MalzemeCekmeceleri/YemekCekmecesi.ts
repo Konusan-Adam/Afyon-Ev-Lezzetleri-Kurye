@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { YemekTipi } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export const useYemekler = (secilenKategoriSlug?: string) => {
   const [yemekler, setYemekler] = useState<YemekTipi[]>([]);
@@ -9,8 +8,7 @@ export const useYemekler = (secilenKategoriSlug?: string) => {
   const [hata, setHata] = useState<string | null>(null);
 
   useEffect(() => {
-    let dinlemeDurdur = () => {};
-
+    let aktif = true;
     const veriFiltrele = (hamListe: YemekTipi[]) => {
       const yayindakiYemekler = hamListe.filter((y: any) => {
         if (y.stokta_var_mi === false) return false;
@@ -25,37 +23,15 @@ export const useYemekler = (secilenKategoriSlug?: string) => {
       return yayindakiYemekler.filter((y) => y.kategori === secilenKategoriSlug);
     };
 
-    const verileriIsle = (fbVerileri: YemekTipi[]) => {
-      return fbVerileri || [];
-    };
-
-    const veriGetir = async () => {
-      setYukleniyor(true);
-      try {
-        if (canliFirebaseAktifMi()) {
-          const fb = await koleksiyonGetir<YemekTipi>('yemekler');
-          const tumListe = verileriIsle(fb);
-          setYemekler(veriFiltrele(tumListe));
-
-          // Firebase'deki canlı değişiklikleri dinle
-          dinlemeDurdur = koleksiyonuCanliDinle<YemekTipi>('yemekler', (guncelFb) => {
-            const liste = verileriIsle(guncelFb);
-            setYemekler(veriFiltrele(liste));
-          });
-        } else {
-          setYemekler([]);
-        }
-      } catch (err: unknown) {
-        setHata(err instanceof Error ? err.message : 'Yemekler alınamadı');
-        setYemekler([]);
-      } finally {
-        setYukleniyor(false);
-      }
-    };
-
-    veriGetir();
+    const dinlemeDurdur = koleksiyonuCanliDinle<YemekTipi>('yemekler', (guncelFb) => {
+      if (!aktif) return;
+      setYemekler(veriFiltrele(guncelFb || []));
+      setHata(null);
+      setYukleniyor(false);
+    });
 
     return () => {
+      aktif = false;
       dinlemeDurdur();
     };
   }, [secilenKategoriSlug]);

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { MutfakTipi } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir, koleksiyonuCanliDinle, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export const useMutfaklar = () => {
   const [mutfaklar, setMutfaklar] = useState<MutfakTipi[]>([]);
@@ -8,8 +8,7 @@ export const useMutfaklar = () => {
   const [hata, setHata] = useState<string | null>(null);
 
   useEffect(() => {
-    let dinlemeDurdur = () => {};
-
+    let aktif = true;
     const onayliSüz = (liste: MutfakTipi[]) => {
       return (liste || []).filter((m: any) => {
         if (!m) return false;
@@ -20,31 +19,15 @@ export const useMutfaklar = () => {
       });
     };
 
-    const veriGetir = async () => {
-      setYukleniyor(true);
-      try {
-        if (canliFirebaseAktifMi()) {
-          const veriler = await koleksiyonGetir<MutfakTipi>('mutfaklar');
-          setMutfaklar(onayliSüz(veriler || []));
-
-          // Canlı değişiklikleri dinle
-          dinlemeDurdur = koleksiyonuCanliDinle<MutfakTipi>('mutfaklar', (guncelMutfaklar) => {
-            setMutfaklar(onayliSüz(guncelMutfaklar || []));
-          });
-        } else {
-          setMutfaklar([]);
-        }
-      } catch (err: unknown) {
-        setHata(err instanceof Error ? err.message : 'Mutfaklar alınamadı');
-        setMutfaklar([]);
-      } finally {
-        setYukleniyor(false);
-      }
-    };
-
-    veriGetir();
+    const dinlemeDurdur = koleksiyonuCanliDinle<MutfakTipi>('mutfaklar', (guncelMutfaklar) => {
+      if (!aktif) return;
+      setMutfaklar(onayliSüz(guncelMutfaklar || []));
+      setHata(null);
+      setYukleniyor(false);
+    });
 
     return () => {
+      aktif = false;
       dinlemeDurdur();
     };
   }, []);

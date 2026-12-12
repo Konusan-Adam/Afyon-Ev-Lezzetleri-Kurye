@@ -7,7 +7,6 @@ import {
 } from '@/src/veritabani/GercekVeriYardimcisi';
 import { 
   koleksiyonuCanliDinle, 
-  koleksiyonGetir, 
   belgeKaydet 
 } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
@@ -110,8 +109,8 @@ export function useCanliReklamAyarlari() {
 
   useEffect(() => {
     let aktif = true;
+    let tohumDenedi = false;
 
-    // 1. Canlı Firestore dinleyicisi
     const abonelikDurdur = koleksiyonuCanliDinle<any>('reklam_ayarlari', (list) => {
       if (!aktif) return;
       const ana = list.find((item) => item.id === 'ana_ayarlar');
@@ -120,25 +119,11 @@ export function useCanliReklamAyarlari() {
           ...VARSAYILAN_REKLAM_VERILERI,
           ...ana
         });
-      }
-      setYukleniyor(false);
-    });
-
-    // 2. İlk açılışta veritabanında henüz kayıt yoksa varsayılanı Firebase'e tohumla
-    koleksiyonGetir<any>('reklam_ayarlari').then((list) => {
-      if (!aktif) return;
-      const ana = list.find((item) => item.id === 'ana_ayarlar');
-      if (!ana) {
+      } else if (!tohumDenedi) {
+        tohumDenedi = true;
         belgeKaydet('reklam_ayarlari', 'ana_ayarlar', VARSAYILAN_REKLAM_VERILERI).catch(() => {});
-      } else {
-        setAyarlar({
-          ...VARSAYILAN_REKLAM_VERILERI,
-          ...ana
-        });
       }
       setYukleniyor(false);
-    }).catch(() => {
-      if (aktif) setYukleniyor(false);
     });
 
     return () => {

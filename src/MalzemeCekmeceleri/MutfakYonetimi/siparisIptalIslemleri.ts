@@ -1,8 +1,28 @@
+import { limit, where } from 'firebase/firestore';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { belgeGetir, belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
+import { guvenliSorguGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { kuryeIptalBeyaniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
+
+async function siparisiHedefliBul(siparisKimligi: string): Promise<any[]> {
+  if (!canliFirebaseAktifMi() || !siparisKimligi) return [];
+  const dogrudan = await belgeGetir<any>('siparisler', siparisKimligi);
+  if (dogrudan) return [dogrudan];
+
+  const kodIle = await guvenliSorguGetir<any>('siparisler', [
+    where('siparis_kodu', '==', siparisKimligi),
+    limit(3)
+  ]);
+  if (kodIle.length > 0) return kodIle;
+
+  return guvenliSorguGetir<any>('siparisler', [
+    where('siparisKodu', '==', siparisKimligi),
+    limit(3)
+  ]);
+}
 
 export async function siparisIptalEt(
   siparisKimligi: string,
@@ -16,22 +36,23 @@ export async function siparisIptalEt(
     kuryeTelefon?: string;
   }
 ): Promise<boolean> {
-  const aciklamaMetni = detayNot && detayNot.trim()
-    ? `Sipariş İptal Edildi (${iptalKaynagi}): ${gerekceBaslik} (${detayNot.trim()})`
-    : `Sipariş İptal Edildi (${iptalKaynagi}): ${gerekceBaslik}`;
+  const aciklamaMetni =
+    detayNot && detayNot.trim()
+      ? `Sipariş İptal Edildi (${iptalKaynagi}): ${gerekceBaslik} (${detayNot.trim()})`
+      : `Sipariş İptal Edildi (${iptalKaynagi}): ${gerekceBaslik}`;
 
   const yerelListe = yerelSiparisleriGetir();
   const yerelEslesen = yerelListe.find(
-    (s: any) => s.id === siparisKimligi || s.siparis_kodu === siparisKimligi || s.siparisKodu === siparisKimligi
+    (s: any) =>
+      s.id === siparisKimligi ||
+      s.siparis_kodu === siparisKimligi ||
+      s.siparisKodu === siparisKimligi
   );
 
   let fbEslesenler: any[] = [];
   if (canliFirebaseAktifMi()) {
     try {
-      const tumFbSiparisler = await koleksiyonGetir<any>('siparisler');
-      fbEslesenler = (tumFbSiparisler || []).filter(
-        (s: any) => s.id === siparisKimligi || s.siparis_kodu === siparisKimligi || s.siparisKodu === siparisKimligi
-      );
+      fbEslesenler = await siparisiHedefliBul(siparisKimligi);
     } catch (hata) {
       console.warn('Firebase sipariş arama hatası:', hata);
     }
@@ -40,16 +61,45 @@ export async function siparisIptalEt(
   const referansSiparis = fbEslesenler[0] || yerelEslesen;
   const stokDusulduMu = referansSiparis?.stok_dusuldu_mu === true;
   const iadeUrunleri = urunler || referansSiparis?.elemanlar || referansSiparis?.urunler;
+  const simdiIso = new Date().toISOString();
 
   const iptalEkAlanlari = {
     asama: 'iptal',
     iptal_kaynagi: iptalKaynagi,
     iptal_gerekcesi: gerekceBaslik,
     iptal_notu: detayNot?.trim() || '',
-    iptal_zamani: new Date().toISOString(),
+    iptal_zamani: simdiIso,
+    kurye_id: kuryeBilgi?.kuryeId || referansSiparis?.kurye_id || '',
+    kurye_adi: kuryeBilgi?.kuryeAdi || referansSiparis?.kurye_adi || '',
+    kurye_telefon: kuryeBilgi?.kuryeTelefon || referansSiparis?.kurye_telefon || ''
   };
 
-  // 1. Yerel depolama ve localStorage güncellemesi
+  // 1. Önce MariaDB `tamamlanan_siparisler` arşivine `iptal_edildi` olarak yaz ve "basarili" cevabını doğrula
+  const arsivBelgeId = String(referansSiparis?.id || siparisKimligi);
+  const arsivKayitBasarili = await mariaDbBelgeKaydet(
+    'tamamlanan_siparisler',
+    arsivBelgeId,
+    {
+      ...(referansSiparis || {}),
+      id: arsivBelgeId,
+      siparis_id: arsivBelgeId,
+      siparis_kodu: referansSiparis?.siparis_kodu || referansSiparis?.siparisKodu || arsivBelgeId,
+      kaynak_koleksiyon: 'siparisler',
+      durum: 'iptal_edildi',
+      ...iptalEkAlanlari,
+      durumAciklamasi: aciklamaMetni,
+      durum_aciklamasi: aciklamaMetni,
+      tamamlanma_tarihi: simdiIso
+    },
+    true
+  );
+
+  if (!arsivKayitBasarili) {
+    console.error('İptal edilen sipariş MariaDB tamamlanan_siparisler arşivine yazılamadı.');
+    return false;
+  }
+
+  // 2. Yerel depolama ve localStorage güncellemesi
   yerelSiparisDurumGuncelle(siparisKimligi, 'iptal', aciklamaMetni, iptalEkAlanlari);
   if (referansSiparis?.id && referansSiparis.id !== siparisKimligi) {
     yerelSiparisDurumGuncelle(referansSiparis.id, 'iptal', aciklamaMetni, iptalEkAlanlari);
@@ -74,11 +124,11 @@ export async function siparisIptalEt(
     }
   }
 
-  // 2. Canlı Firebase güncellemesi (mevcut stok_dusuldu_mu değerini ezmeden korur)
+  // 3. Canlı Firebase güncellemesi (aktif belgeyi silmez, durumunu günceller)
   if (canliFirebaseAktifMi()) {
     try {
       const guncellenecekVeri = {
-        durum: 'iptal',
+        durum: 'iptal_edildi',
         ...iptalEkAlanlari,
         durumAciklamasi: aciklamaMetni,
         durum_aciklamasi: aciklamaMetni,
@@ -97,9 +147,11 @@ export async function siparisIptalEt(
     }
   }
 
-  // 3. Kurye kaynaklı iptalde RFC 3161 + SHA-256 zaman damgalı hukuki delil kaydı
+  // 4. Kurye kaynaklı iptalde RFC 3161 + SHA-256 zaman damgalı hukuki delil kaydı
   if (iptalKaynagi === 'kurye') {
-    const damgaKod = String(referansSiparis?.siparis_kodu || referansSiparis?.siparisKodu || referansSiparis?.id || siparisKimligi);
+    const damgaKod = String(
+      referansSiparis?.siparis_kodu || referansSiparis?.siparisKodu || referansSiparis?.id || siparisKimligi
+    );
     kuryeIptalBeyaniDamgala({
       siparisKodu: damgaKod,
       kuryeId: String(kuryeBilgi?.kuryeId || referansSiparis?.kurye_id || ''),
@@ -113,21 +165,21 @@ export async function siparisIptalEt(
     });
   }
 
-  // 4. Patron Bildirimi Ekle
+  // 5. Patron Bildirimi Ekle
   patronBildirimiEkle(
     'iade_talebi',
     'Sipariş İptal Edildi ⚠️',
     `#${(referansSiparis?.siparis_kodu || siparisKimligi).substring(0, 10)} nolu sipariş (${iptalKaynagi}) tarafından iptal edildi. Gerekçe: ${gerekceBaslik}`
   );
 
-  // 5. Global olay tetikle
+  // 6. Global olay tetikle
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('afyon_siparis_durum_degisti', {
         detail: {
           siparisKimligi: referansSiparis?.id || siparisKimligi,
           siparisKodu: referansSiparis?.siparis_kodu || siparisKimligi,
-          durum: 'iptal',
+          durum: 'iptal_edildi',
           asama: 'iptal',
           iptal_kaynagi: iptalKaynagi
         }
@@ -137,4 +189,3 @@ export async function siparisIptalEt(
 
   return true;
 }
-
