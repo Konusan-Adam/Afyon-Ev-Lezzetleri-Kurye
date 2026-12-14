@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
+import { limit, where } from 'firebase/firestore';
 import { TakipVerisiTipi, SiparisAsamaTipi } from '@/src/MalzemeCekmeceleri';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { guvenliSorguDinle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
 import { musteriTeslimZiliCal } from '@/src/MalzemeCekmeceleri/MusteriTeslimZili';
 
 const YEREL_SIPARIS_ANAHTARI = 'afyon_son_aktif_siparis';
@@ -54,10 +55,11 @@ export const useSiparisTakipKancasi = () => {
 
     let dinlemeDurdur = () => {};
     if (canliFirebaseAktifMi()) {
-      dinlemeDurdur = koleksiyonuCanliDinle<any>('siparisler', (siparisler) => {
-        const eslesen = siparisler.find(
-          (s) => s.id === aktifSiparis.siparisKodu || s.siparis_kodu === aktifSiparis.siparisKodu || s.siparisKodu === aktifSiparis.siparisKodu
-        );
+      dinlemeDurdur = guvenliSorguDinle<any>(
+        'siparisler',
+        [where('siparis_kodu', '==', aktifSiparis.siparisKodu), limit(2)],
+        (siparisler) => {
+          const eslesen = siparisler[0];
 
         if (eslesen) {
           const yeniAsama: SiparisAsamaTipi = 

@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Volume2, VolumeX, Bell } from 'lucide-react';
+import {
+  kuryeSesAcikAyarla,
+  kuryeSesAcikMi,
+  SES_DURUMU_OLAYI
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
+import { kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
 
 interface TezgahBildirimCubuguProps {
   panelTuru?: 'kurye' | 'mutfak' | 'patron';
@@ -10,8 +16,32 @@ export const TezgahBildirimCubugu: React.FC<TezgahBildirimCubuguProps> = ({
   panelTuru = 'kurye',
   onSesTesti
 }) => {
-  const [sesAcik, setSesAcik] = useState(true);
+  const [sesAcik, setSesAcik] = useState<boolean>(() => kuryeSesAcikMi());
   const [testCaliniyor, setTestCaliniyor] = useState(false);
+
+  useEffect(() => {
+    const durumDinle = (olay: Event) => {
+      const ozel = olay as CustomEvent<{ acik?: boolean }>;
+      if (typeof ozel.detail?.acik === 'boolean') {
+        setSesAcik(ozel.detail.acik);
+      } else {
+        setSesAcik(kuryeSesAcikMi());
+      }
+    };
+    window.addEventListener(SES_DURUMU_OLAYI, durumDinle);
+    return () => {
+      window.removeEventListener(SES_DURUMU_OLAYI, durumDinle);
+    };
+  }, []);
+
+  const sesDurumunuDegistir = () => {
+    const yeniDurum = !sesAcik;
+    setSesAcik(yeniDurum);
+    kuryeSesAcikAyarla(yeniDurum);
+    if (!yeniDurum) {
+      kuryeZiliSustur();
+    }
+  };
 
   const sesCal = () => {
     setTestCaliniyor(true);
@@ -27,9 +57,9 @@ export const TezgahBildirimCubugu: React.FC<TezgahBildirimCubuguProps> = ({
     <div className="flex items-center gap-1.5 bg-[#1D0A20] border border-[#3E1646] rounded-xl px-2 py-1 text-xs text-purple-100">
       <button
         type="button"
-        onClick={() => setSesAcik(!sesAcik)}
+        onClick={sesDurumunuDegistir}
         className="p-1 rounded-lg hover:bg-[#2D1233] text-purple-200 hover:text-white transition-colors cursor-pointer"
-        title={sesAcik ? 'Sesli Uyarı Açık' : 'Sesli Uyarı Sessizde'}
+        title={sesAcik ? 'Sesli Uyarı Açık (Kapatmak için tıklayın)' : 'Sesli Uyarı Sessizde (Açmak için tıklayın)'}
       >
         {sesAcik ? (
           <Volume2 className="w-3.5 h-3.5 text-emerald-400" />

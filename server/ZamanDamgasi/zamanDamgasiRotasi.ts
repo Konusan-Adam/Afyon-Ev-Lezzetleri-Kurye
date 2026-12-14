@@ -48,11 +48,47 @@ function ekDetayTemizle(ham: unknown): Record<string, unknown> | undefined {
   return Object.keys(sonuc).length > 0 ? sonuc : undefined;
 }
 
+const HIZ_SINIRI_PENCERE_MS = 60_000;
+const HIZ_SINIRI_MAKS_ISTEK = 30;
+const ipDamgaSayaclari = new Map<string, { sayac: number; sifirlamaZamani: number }>();
+
+function damgaHizSiniriKontrolEt(ip: string): { izinli: boolean; kalanSaniye: number } {
+  const simdi = Date.now();
+  if (ipDamgaSayaclari.size > 500) {
+    for (const [anahtar, kayit] of ipDamgaSayaclari.entries()) {
+      if (kayit.sifirlamaZamani <= simdi) ipDamgaSayaclari.delete(anahtar);
+    }
+  }
+  const mevcut = ipDamgaSayaclari.get(ip);
+  if (!mevcut || mevcut.sifirlamaZamani <= simdi) {
+    ipDamgaSayaclari.set(ip, { sayac: 1, sifirlamaZamani: simdi + HIZ_SINIRI_PENCERE_MS });
+    return { izinli: true, kalanSaniye: 0 };
+  }
+  mevcut.sayac += 1;
+  if (mevcut.sayac > HIZ_SINIRI_MAKS_ISTEK) {
+    return {
+      izinli: false,
+      kalanSaniye: Math.max(1, Math.ceil((mevcut.sifirlamaZamani - simdi) / 1000))
+    };
+  }
+  return { izinli: true, kalanSaniye: 0 };
+}
+
 export function zamanDamgasiRotasiOlustur(): Router {
   const router = Router();
 
   router.post('/damgala', async (req: Request, res: Response) => {
     try {
+      const gercekIp = gercekIstemciIpGetir(req);
+      const hizKontrol = damgaHizSiniriKontrolEt(gercekIp);
+      if (!hizKontrol.izinli) {
+        res.status(429).json({
+          basarili: false,
+          hata: `Çok fazla zaman damgası isteği. Lütfen ${hizKontrol.kalanSaniye} saniye sonra tekrar deneyiniz.`
+        });
+        return;
+      }
+
       if (!duzNesneMi(req.body)) {
         res.status(400).json({
           basarili: false,
@@ -85,7 +121,6 @@ export function zamanDamgasiRotasiOlustur(): Router {
         ekDetay: ekDetayTemizle(req.body.ekDetay)
       };
 
-      const gercekIp = gercekIstemciIpGetir(req);
       const sonuc = await hukukiOlayDamgala(istekVerisi, gercekIp);
 
       res.json(sonuc);

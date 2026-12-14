@@ -15,6 +15,7 @@ import {
   Phone,
   ShieldAlert,
   ShieldCheck,
+  Upload,
   User,
   UserPlus,
   X
@@ -23,10 +24,19 @@ import { kullaniciHafizasiKullan } from '@/src/OrtakHavuz/KullaniciHafizasi';
 import {
   AFYON_ILCELERI,
   KURYE_ARAC_TIPLERI,
+  KURYE_FAALIYET_BELGESI_DURUMLARI,
   KURYE_GUVENLIK_SORULARI,
+  P1_YETKI_BELGESI_DURUMLARI,
   kuryeGuvenlikSorusuGetir,
-  kuryeSifreSifirla
+  kuryeSifreSifirla,
+  turkPlakaGecerliMi
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
+import {
+  telefonCanliDurumunuGetir,
+  telefonGecerliMi,
+  telefonMaskele
+} from '@/src/MalzemeCekmeceleri/Dogrulama/telefonDogrulayici';
+import { sunucuyaGorselYukle } from '@/src/MalzemeCekmeceleri/sunucuGorselYukleyici';
 import { hukukiSozlesmeleriGetir } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import { useCanliSozlesmeler } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/useCanliSozlesmeler';
 import {
@@ -87,6 +97,16 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [plaka, setPlaka] = useState('');
   const [ehliyetDurumu, setEhliyetDurumu] = useState<string>(EHLIYET_SECENEKLERI[0]);
   const [belgeBeyani, setBelgeBeyani] = useState<string>(BELGE_BEYAN_SECENEKLERI[0]);
+  const [p1BelgeDurumu, setP1BelgeDurumu] = useState<string>(P1_YETKI_BELGESI_DURUMLARI[0]);
+  const [p1BelgeNo, setP1BelgeNo] = useState('');
+  const [faaliyetBelgeDurumu, setFaaliyetBelgeDurumu] = useState<string>(
+    KURYE_FAALIYET_BELGESI_DURUMLARI[0]
+  );
+  const [faaliyetBelgeNo, setFaaliyetBelgeNo] = useState('');
+  const [ehliyetGorselUrl, setEhliyetGorselUrl] = useState('');
+  const [p1BelgeGorselUrl, setP1BelgeGorselUrl] = useState('');
+  const [faaliyetBelgeGorselUrl, setFaaliyetBelgeGorselUrl] = useState('');
+  const [yuklenenBelgeAlani, setYuklenenBelgeAlani] = useState<string | null>(null);
 
   // Dinamik Firestore sözleşme okuma & onay durumları
   const [okunanSozlesmeler, setOkunanSozlesmeler] = useState<Record<string, boolean>>({});
@@ -102,6 +122,35 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [islemde, setIslemde] = useState(false);
 
   const aracPlakaGerekli = aracTipi === 'Motosiklet' || aracTipi === 'Otomobil';
+  const girisTelDurumu = telefonCanliDurumunuGetir(girisTelefon);
+  const kayitTelDurumu = telefonCanliDurumunuGetir(kayitTelefon);
+  const sifirlaTelDurumu = telefonCanliDurumunuGetir(sifirlaTelefon);
+  const plakaGecerli = !aracPlakaGerekli || turkPlakaGecerliMi(plaka);
+
+  const belgeGorselYukle = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    hedef: 'ehliyet' | 'p1' | 'faaliyet'
+  ) => {
+    const dosya = e.target.files?.[0];
+    e.target.value = '';
+    if (!dosya) return;
+    setHataMesaji('');
+    setYuklenenBelgeAlani(hedef);
+    try {
+      const sonuc = await sunucuyaGorselYukle(dosya, 'belgeler');
+      if (!sonuc.basarili || !sonuc.url) {
+        setHataMesaji(sonuc.hata || 'Belge görseli yüklenemedi.');
+        return;
+      }
+      if (hedef === 'ehliyet') setEhliyetGorselUrl(sonuc.url);
+      if (hedef === 'p1') setP1BelgeGorselUrl(sonuc.url);
+      if (hedef === 'faaliyet') setFaaliyetBelgeGorselUrl(sonuc.url);
+    } catch {
+      setHataMesaji('Belge görseli yüklenirken beklenmeyen bir hata oluştu.');
+    } finally {
+      setYuklenenBelgeAlani(null);
+    }
+  };
 
   const sekmeIcinGenelKilitKontrolEt = (sekme: GirisSekmesi) => {
     const islemMap: Record<GirisSekmesi, { islem: GuvenlikIslemTipi; anahtar: string }> = {
@@ -171,6 +220,12 @@ export const KuryeGirisEkrani: React.FC = () => {
 
     if (!botVeHizKorumasiDogrula()) return;
 
+    const telKontrol = telefonGecerliMi(girisTelefon);
+    if (!telKontrol.gecerli) {
+      setHataMesaji(telKontrol.hata || 'Lütfen geçerli bir cep telefonu numarası giriniz.');
+      return;
+    }
+
     const sonuc = await kuryeOlarakGirisYap(girisTelefon, girisSifre);
     if (!sonuc.basarili) {
       if (sonuc.kilitKalanSaniye && sonuc.kilitKalanSaniye > 0) {
@@ -199,6 +254,23 @@ export const KuryeGirisEkrani: React.FC = () => {
 
     if (!botVeHizKorumasiDogrula()) return;
 
+    const temizAd = adSoyad.trim().replace(/\s+/g, ' ');
+    if (temizAd.length < 3 || !/^[a-zA-ZçğıöşüÇĞİÖŞÜ\s'.-]{3,80}$/.test(temizAd)) {
+      setHataMesaji('Lütfen geçerli bir Ad Soyad giriniz (yalnızca harf, en az 3 karakter).');
+      return;
+    }
+
+    const telKontrol = telefonGecerliMi(kayitTelefon);
+    if (!telKontrol.gecerli) {
+      setHataMesaji(telKontrol.hata || 'Lütfen geçerli bir Türkiye cep telefonu giriniz.');
+      return;
+    }
+
+    if (aracPlakaGerekli && !turkPlakaGecerliMi(plaka)) {
+      setHataMesaji('Lütfen geçerli bir Türkiye araç plakası giriniz (Örn: 03 AFY 123).');
+      return;
+    }
+
     if (kayitSifre !== kayitSifreTekrar) {
       setHataMesaji('Girdiğiniz şifreler birbiriyle eşleşmiyor.');
       return;
@@ -216,7 +288,7 @@ export const KuryeGirisEkrani: React.FC = () => {
     );
 
     const sonuc = await kuryeOlarakKayitOl({
-      ad_soyad: adSoyad,
+      ad_soyad: temizAd,
       telefon: kayitTelefon,
       sifre: kayitSifre,
       guvenlik_sorusu: guvenlikSorusu,
@@ -226,6 +298,13 @@ export const KuryeGirisEkrani: React.FC = () => {
       plaka: aracPlakaGerekli ? plaka : '',
       ehliyet_durumu: ehliyetDurumu,
       belge_beyani: belgeBeyani,
+      p1_belge_durumu: p1BelgeDurumu,
+      p1_belge_no: p1BelgeNo,
+      kurye_faaliyet_belge_durumu: faaliyetBelgeDurumu,
+      kurye_faaliyet_belge_no: faaliyetBelgeNo,
+      ehliyet_gorsel_url: ehliyetGorselUrl,
+      p1_belge_gorsel_url: p1BelgeGorselUrl,
+      faaliyet_belge_gorsel_url: faaliyetBelgeGorselUrl,
       onaylanan_sozlesmeler: onaylananListe
     });
 
@@ -238,13 +317,18 @@ export const KuryeGirisEkrani: React.FC = () => {
     }
 
     setKayitOnayBekliyorBilgi({
-      adSoyad: adSoyad.trim(),
+      adSoyad: temizAd,
       telefon: kayitTelefon.trim(),
       mesaj: sonuc.mesaj
     });
     setKayitSifre('');
     setKayitSifreTekrar('');
     setGuvenlikCevabi('');
+    setP1BelgeNo('');
+    setFaaliyetBelgeNo('');
+    setEhliyetGorselUrl('');
+    setP1BelgeGorselUrl('');
+    setFaaliyetBelgeGorselUrl('');
     setOkunanSozlesmeler({});
     setOnaylananSozlesmeler({});
   };
@@ -360,13 +444,13 @@ export const KuryeGirisEkrani: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0C020E] text-gray-100 font-sans flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-dvh bg-[#0C020E] text-gray-100 font-sans flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-lg bg-[#180A1F] border border-[#4B1D55] rounded-3xl shadow-2xl shadow-black/80 overflow-hidden">
         {/* Üst Kurumsal Başlık */}
         <div className="bg-gradient-to-r from-[#2D0E36] via-[#41154E] to-[#240B2C] border-b border-[#4B1D55] px-5 py-6 flex flex-col items-center justify-center text-center gap-3">
           <div className="w-20 h-20 rounded-2xl bg-gradient-to-tr from-amber-500/30 to-purple-500/30 p-0.5 shadow-lg shrink-0 flex items-center justify-center overflow-hidden border-2 border-amber-400/50">
             <img
-              src="/public/assets/aistudio/image_48081a60_bc73ebae.jpg"
+              src="/assets/aistudio/image_48081a60_bc73ebae.jpg"
               alt="Afyon Ev Lezzetleri"
               className="w-full h-full object-cover rounded-[14px]"
             />
@@ -458,18 +542,30 @@ export const KuryeGirisEkrani: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-purple-200">Cep Telefonu</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-purple-200">Cep Telefonu</label>
+                  {girisTelDurumu.operator && (
+                    <span className={`text-[11px] font-bold ${girisTelDurumu.operator.renk}`}>
+                      {girisTelDurumu.operator.ad}
+                    </span>
+                  )}
+                </div>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     required
                     value={girisTelefon}
-                    onChange={(e) => setGirisTelefon(e.target.value)}
+                    onChange={(e) => setGirisTelefon(telefonMaskele(e.target.value))}
                     placeholder="05XX XXX XX XX"
                     className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-purple-300/40 focus:outline-none"
                   />
                 </div>
+                {girisTelDurumu.hata && (
+                  <p className="text-[11px] font-semibold text-rose-300">{girisTelDurumu.hata}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -591,18 +687,30 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Cep Telefonu</label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block font-bold text-purple-200">Cep Telefonu</label>
+                    {kayitTelDurumu.operator && (
+                      <span className={`text-[10px] font-bold ${kayitTelDurumu.operator.renk}`}>
+                        {kayitTelDurumu.operator.ad}
+                      </span>
+                    )}
+                  </div>
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
                       required
                       value={kayitTelefon}
-                      onChange={(e) => setKayitTelefon(e.target.value)}
+                      onChange={(e) => setKayitTelefon(telefonMaskele(e.target.value))}
                       placeholder="05XX XXX XX XX"
                       className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-purple-300/40 focus:outline-none"
                     />
                   </div>
+                  {kayitTelDurumu.hata && (
+                    <p className="text-[10px] font-semibold text-rose-300">{kayitTelDurumu.hata}</p>
+                  )}
                 </div>
               </div>
 
@@ -688,8 +796,17 @@ export const KuryeGirisEkrani: React.FC = () => {
                     value={plaka}
                     onChange={(e) => setPlaka(e.target.value.toUpperCase())}
                     placeholder="Örn: 03 AFY 123"
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase placeholder-purple-300/40 focus:outline-none"
+                    className={`w-full bg-[#110415] border rounded-xl px-3 py-2 text-xs text-white font-mono uppercase placeholder-purple-300/40 focus:outline-none ${
+                      plaka.trim() !== '' && !plakaGecerli
+                        ? 'border-rose-500/80 focus:border-rose-400'
+                        : 'border-[#4B1D55] focus:border-amber-400'
+                    }`}
                   />
+                  {plaka.trim() !== '' && !plakaGecerli && (
+                    <p className="text-[10px] font-semibold text-rose-300">
+                      Geçerli Türkiye plaka biçimi kullanınız (Örn: 03 AFY 123).
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -722,6 +839,101 @@ export const KuryeGirisEkrani: React.FC = () => {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-bold text-purple-200">P1* Yetki Belgesi Durumu</label>
+                  <select
+                    value={p1BelgeDurumu}
+                    onChange={(e) => setP1BelgeDurumu(e.target.value)}
+                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
+                  >
+                    {P1_YETKI_BELGESI_DURUMLARI.map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-bold text-purple-200">P1 Belge No (Varsa)</label>
+                  <input
+                    type="text"
+                    value={p1BelgeNo}
+                    onChange={(e) => setP1BelgeNo(e.target.value.toUpperCase())}
+                    placeholder="Örn: UAB.P1.03.12345"
+                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase placeholder-purple-300/40 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block font-bold text-purple-200">Kurye Faaliyet Belgesi</label>
+                  <select
+                    value={faaliyetBelgeDurumu}
+                    onChange={(e) => setFaaliyetBelgeDurumu(e.target.value)}
+                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
+                  >
+                    {KURYE_FAALIYET_BELGESI_DURUMLARI.map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-bold text-purple-200">Faaliyet Belge No (Varsa)</label>
+                  <input
+                    type="text"
+                    value={faaliyetBelgeNo}
+                    onChange={(e) => setFaaliyetBelgeNo(e.target.value.toUpperCase())}
+                    placeholder="Belge numarası (isteğe bağlı)"
+                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase placeholder-purple-300/40 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* İsteğe Bağlı Belge Fotoğrafı Yükleme */}
+              <div className="p-3 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-2">
+                <span className="block text-[11px] font-bold text-purple-200">
+                  Belge Görselleri (İsteğe Bağlı — Hızlı Onay İçin)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    { id: 'ehliyet' as const, etiket: 'Ehliyet', url: ehliyetGorselUrl },
+                    { id: 'p1' as const, etiket: 'P1* Belgesi', url: p1BelgeGorselUrl },
+                    { id: 'faaliyet' as const, etiket: 'Faaliyet Belgesi', url: faaliyetBelgeGorselUrl }
+                  ].map((belge) => (
+                    <label
+                      key={belge.id}
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-bold cursor-pointer transition-colors ${
+                        belge.url
+                          ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300'
+                          : 'bg-[#1A0821] hover:bg-[#240B2C] border-[#4B1D55] text-purple-200'
+                      }`}
+                    >
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {yuklenenBelgeAlani === belge.id
+                          ? 'Yükleniyor...'
+                          : belge.url
+                          ? `${belge.etiket} Yüklendi`
+                          : `${belge.etiket} Ekle`}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={yuklenenBelgeAlani !== null}
+                        onChange={(e) => belgeGorselYukle(e, belge.id)}
+                        className="sr-only"
+                      />
+                    </label>
+                  ))}
                 </div>
               </div>
 
@@ -905,18 +1117,30 @@ export const KuryeGirisEkrani: React.FC = () => {
                     (1 dakikada en fazla 5 hatalı deneme sonrası 60 saniye güvenlik kilidi uygulanır.)
                   </p>
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-purple-200">Kayıtlı Cep Telefonu</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-purple-200">Kayıtlı Cep Telefonu</label>
+                      {sifirlaTelDurumu.operator && (
+                        <span className={`text-[11px] font-bold ${sifirlaTelDurumu.operator.renk}`}>
+                          {sifirlaTelDurumu.operator.ad}
+                        </span>
+                      )}
+                    </div>
                     <div className="relative">
                       <Phone className="w-4 h-4 text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
                         required
                         value={sifirlaTelefon}
-                        onChange={(e) => setSifirlaTelefon(e.target.value)}
+                        onChange={(e) => setSifirlaTelefon(telefonMaskele(e.target.value))}
                         placeholder="05XX XXX XX XX"
                         className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-purple-300/40 focus:outline-none"
                       />
                     </div>
+                    {sifirlaTelDurumu.hata && (
+                      <p className="text-[11px] font-semibold text-rose-300">{sifirlaTelDurumu.hata}</p>
+                    )}
                   </div>
                   <button
                     type="submit"

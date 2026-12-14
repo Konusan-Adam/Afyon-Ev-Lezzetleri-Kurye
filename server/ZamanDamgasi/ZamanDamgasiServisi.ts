@@ -37,10 +37,17 @@ const TSA_SAGLAYICILARI = [
 ] as const;
 
 // Ortam değişkeni tanımlı değilse süreç ömrü boyunca bellekte tutulan kriptografik anahtar
+const TANIMLI_MUHUR_ANAHTARI =
+  process.env.ZAMAN_DAMGASI_GIZLI_ANAHTARI || process.env.ZAMAN_DAMGASI_GIZLI_ANAHTAR;
+
+if (!TANIMLI_MUHUR_ANAHTARI) {
+  console.warn(
+    '[ZamanDamgasiServisi] ZAMAN_DAMGASI_GIZLI_ANAHTARI ortam değişkeni tanımlı değil; geçici süreç anahtarı kullanılıyor.'
+  );
+}
+
 const SUNUCU_MUHUR_ANAHTARI =
-  process.env.ZAMAN_DAMGASI_GIZLI_ANAHTARI ||
-  process.env.ZAMAN_DAMGASI_GIZLI_ANAHTAR ||
-  crypto.randomBytes(32).toString('hex');
+  TANIMLI_MUHUR_ANAHTARI || crypto.randomBytes(32).toString('hex');
 
 function ipTemizle(hamIp: string | undefined | null): string {
   if (!hamIp) return '';

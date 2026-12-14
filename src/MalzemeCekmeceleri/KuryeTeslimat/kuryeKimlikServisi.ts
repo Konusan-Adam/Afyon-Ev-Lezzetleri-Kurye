@@ -2,7 +2,6 @@ import { Kullanici } from '@/src/veritabani/VeriTipleri';
 import {
   mariaDbBelgeGetir,
   mariaDbBelgeKaydet,
-  mariaDbKoleksiyonGetir,
   mariaDbSorgula
 } from '@/src/veritabani/MariaDbIstemcisi';
 import { telefonGecerliMi } from '@/src/MalzemeCekmeceleri/Dogrulama/telefonDogrulayici';
@@ -118,6 +117,11 @@ export function kuryeHesabiAktifMi(
   return true;
 }
 
+export function turkPlakaGecerliMi(hamPlaka: string): boolean {
+  const temiz = String(hamPlaka || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  return /^(0[1-9]|[1-7][0-9]|8[01])\s*[A-Z]{1,3}\s*\d{2,4}$/.test(temiz);
+}
+
 function telefonTemizle(tel: string): string {
   const rakamlar = String(tel || '').replace(/\D/g, '');
   if (rakamlar.startsWith('90') && rakamlar.length === 12) {
@@ -198,19 +202,35 @@ async function tumKullanicilardanTelefonlaBul(standartTelefon: string): Promise<
 
     const sorguSonuc = await mariaDbSorgula<any>('kullanicilar', {
       alan: 'telefon',
-      deger: duzgunTelefon,
-      maks: 5
+      degerler: [duzgunTelefon, standartTelefon],
+      maks: 3
     });
     if (sorguSonuc.length > 0) return sorguSonuc[0];
-
-    const liste = await mariaDbKoleksiyonGetir<any>('kullanicilar', 200);
-    const eslesen = (liste || []).find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
-    if (eslesen) return eslesen;
   } catch (hata) {
     console.warn('MariaDB kullanicilar okuma uyarısı:', hata);
   }
   const yerel = yerelKuryeleriOku().find((k) => telefonTemizle(k.telefon || '') === standartTelefon);
   return yerel || null;
+}
+
+export async function kuryeOturumunuSunucudanDogrula(
+  kullaniciId: string
+): Promise<{ durum: 'gecerli' | 'gecersiz' | 'cevrimdisi'; kullanici?: Kullanici }> {
+  const temizId = String(kullaniciId || '').trim();
+  if (!temizId) return { durum: 'gecersiz' };
+  try {
+    const guncel = await mariaDbBelgeGetir<any>('kullanicilar', temizId);
+    if (!guncel) {
+      // Sunucu çevrimdışıysa oturumu aniden kapatma, yalnızca sunucu açık ve kayıt yoksa/askıdaysa kapat
+      return { durum: 'cevrimdisi' };
+    }
+    if (!kuryeHesabiAktifMi(guncel)) {
+      return { durum: 'gecersiz' };
+    }
+    return { durum: 'gecerli', kullanici: guvenliKullaniciNesnesi(guncel) };
+  } catch {
+    return { durum: 'cevrimdisi' };
+  }
 }
 
 async function sifreDogrula(kullaniciKaydi: any, girilenSifre: string): Promise<boolean> {
@@ -423,9 +443,9 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     return { basarili: false, mesaj };
   };
 
-  const adSoyad = String(girdi.ad_soyad || '').trim();
-  if (adSoyad.length < 3) {
-    return kayitHatasiDondur('Lütfen adınızı ve soyadınızı eksiksiz giriniz.');
+  const adSoyad = String(girdi.ad_soyad || '').trim().replace(/\s+/g, ' ');
+  if (adSoyad.length < 3 || !/^[a-zA-ZçğıöşüÇĞİÖŞÜ\s'.-]{3,80}$/.test(adSoyad)) {
+    return kayitHatasiDondur('Lütfen geçerli bir Ad Soyad giriniz (yalnızca harf, en az 3 karakter).');
   }
 
   const telKontrol = telefonGecerliMi(girdi.telefon);
@@ -450,9 +470,11 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
   }
 
   const aracPlakaGerekli = aracTipi === 'Motosiklet' || aracTipi === 'Otomobil';
-  const plaka = String(girdi.plaka || '').trim().toUpperCase();
-  if (aracPlakaGerekli && plaka.length < 5) {
-    return kayitHatasiDondur(`${aracTipi} seçimi için araç plakası zorunludur.`);
+  const plaka = String(girdi.plaka || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (aracPlakaGerekli) {
+    if (!turkPlakaGecerliMi(plaka)) {
+      return kayitHatasiDondur('Lütfen geçerli bir Türkiye araç plakası giriniz (Örn: 03 AFY 123).');
+    }
   }
 
   const ehliyetDurumu = String(girdi.ehliyet_durumu || '').trim();

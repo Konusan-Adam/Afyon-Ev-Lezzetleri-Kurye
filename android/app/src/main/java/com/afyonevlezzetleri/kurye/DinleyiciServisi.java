@@ -336,9 +336,13 @@ public class DinleyiciServisi extends Service {
             }
             SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
             String aktifKuryeId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+            boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
+            if (aktifKuryeId == null || aktifKuryeId.trim().isEmpty() || !gorevde) {
+                return;
+            }
             koleksiyonKontrolEt("siparisler", "paketlendi", aktifKuryeId, false);
             koleksiyonKontrolEt("sube_siparisleri", "teslime_hazir", aktifKuryeId, true);
-        }, 10, 25, TimeUnit.SECONDS);
+        }, 15, 60, TimeUnit.SECONDS);
     }
 
     private void koleksiyonKontrolEt(
@@ -360,21 +364,15 @@ public class DinleyiciServisi extends Service {
                 urlBuilder.append("?key=").append(firebaseApiAnahtari);
             }
 
-            JSONObject durumInDeger = new JSONObject();
-            JSONArray durumlar = new JSONArray();
-            durumlar.put(new JSONObject().put("stringValue", hazirDurum));
-            durumlar.put(new JSONObject().put("stringValue", "iptal"));
-            durumInDeger.put("arrayValue", new JSONObject().put("values", durumlar));
-
             JSONObject fieldFilter = new JSONObject()
                 .put("field", new JSONObject().put("fieldPath", "durum"))
-                .put("op", "IN")
-                .put("value", durumInDeger);
+                .put("op", "EQUAL")
+                .put("value", new JSONObject().put("stringValue", hazirDurum));
 
             JSONObject structuredQuery = new JSONObject()
                 .put("from", new JSONArray().put(new JSONObject().put("collectionId", koleksiyonAdi)))
                 .put("where", new JSONObject().put("fieldFilter", fieldFilter))
-                .put("limit", 15);
+                .put("limit", 10);
 
             String govde = new JSONObject().put("structuredQuery", structuredQuery).toString();
             byte[] govdeBayt = govde.getBytes(StandardCharsets.UTF_8);
@@ -430,11 +428,6 @@ public class DinleyiciServisi extends Service {
                     String adres = metinAlaniOku(alanlar, "teslimat_adresi_metni");
                     String detay = "#" + kod + (adres.isEmpty() ? " teslim alınmayı bekliyor." : " • " + adres);
                     alarmTetikle(baslik, detay, true, 20, false);
-                }
-
-                if ("iptal".equals(durum) && kuryeyeAtandi && !bilinenIptaller.contains(belgeYolu)) {
-                    bilinenIptaller.add(belgeYolu);
-                    alarmTetikle("Sipariş İptal Edildi", "#" + kod + " numaralı teslimat iptal edildi.", false, 6, false);
                 }
             }
         } catch (Exception ignored) {

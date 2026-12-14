@@ -38,10 +38,12 @@ export const KuryeAltMenu: React.FC<KuryeAltMenuProps> = ({
       window.requestAnimationFrame(() => {
         const guncelY = window.scrollY;
         const fark = guncelY - sonKaydirmaYRef.current;
+        const kaydirilabilirMi =
+          document.documentElement.scrollHeight > window.innerHeight + 24;
         const sayfaDibindeMi =
           window.innerHeight + guncelY >= document.documentElement.scrollHeight - 24;
 
-        if (guncelY <= 36 || sayfaDibindeMi) {
+        if (!kaydirilabilirMi || guncelY <= 36 || sayfaDibindeMi) {
           setGorunur(true);
         } else if (fark > 8 && guncelY > 56) {
           setGorunur(false);
@@ -96,7 +98,7 @@ export const KuryeAltMenu: React.FC<KuryeAltMenuProps> = ({
   return (
     <nav
       aria-label="Kurye Alt Menü"
-      className={`fixed bottom-3 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-40 transition-all duration-300 ease-out ${
+      className={`fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-40 transition-all duration-300 ease-out ${
         gorunur
           ? 'translate-y-0 opacity-100'
           : 'translate-y-[140%] opacity-0 pointer-events-none'

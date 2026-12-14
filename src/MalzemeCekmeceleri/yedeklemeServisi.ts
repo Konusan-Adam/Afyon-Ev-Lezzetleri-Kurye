@@ -80,41 +80,7 @@ export const bulutaYedekGonder = async (hedefUrl: string, apiKey?: string): Prom
 
   const veriPaketi = await tumVeritabaniPaketiniOlustur();
 
-  // 1. Aşama: /api/arsivle köprüsünü dene (Node / Vercel Serverless)
-  try {
-    const yanit = await fetch('/api/arsivle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        hedefUrl: hedefUrl.trim(),
-        apiKey: apiKey?.trim() || '',
-        veriPaketi,
-      }),
-    });
-
-    if (yanit.ok) {
-      const contentType = yanit.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const sonuc = await yanit.json();
-        if (sonuc.basarili) {
-          const ayarlar = yedeklemeAyarlariniGetir();
-          yedeklemeAyarlariniKaydet({
-            ...ayarlar,
-            sonYedeklemeZamani: new Date().toLocaleString('tr-TR'),
-            sonYedeklemeZamaniDamgasi: Date.now(),
-          });
-          return {
-            basarili: true,
-            mesaj: sonuc.mesaj || 'Yedek başarıyla DirectAdmin sunucunuza aktarıldı!'
-          };
-        }
-      }
-    }
-  } catch (proxyHatasi) {
-    console.warn('[Proxy denenirken hata oluştu, doğrudan gönderim deneniyor]:', proxyHatasi);
-  }
-
-  // 2. Aşama (Vercel & Statik Barındırma Koruması): Doğrudan Hedef Sunucuya Gönder
+  // Hedef Sunucuya Gönder
   try {
     const dogrudanBasliklar: Record<string, string> = {
       'Content-Type': 'application/json',

@@ -1,6 +1,7 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import express, { Router } from 'express';
+import express, { Router, type Request } from 'express';
 
 const IZINLI_KLASORLER = new Set([
   'yemekler',
@@ -21,6 +22,88 @@ const UZANTI_HARITASI: Record<string, string> = {
 
 const MAKS_BAYT = 4 * 1024 * 1024;
 const UZAK_YUKLEME_URL = 'https://yedek.pazarafyon.com.tr/yukle.php';
+const HIZ_SINIRI_PENCERE_MS = 60_000;
+const HIZ_SINIRI_MAKS_ISTEK = 20;
+
+const ipIstekSayaclari = new Map<string, { sayac: number; sifirlamaZamani: number }>();
+
+function istemciIpAl(req: Request): string {
+  const xff = req.headers['x-forwarded-for'];
+  const ham =
+    typeof xff === 'string' && xff.trim() !== ''
+      ? xff.split(',')[0].trim()
+      : req.ip || req.socket?.remoteAddress || 'bilinmiyor';
+  return ham.startsWith('::ffff:') ? ham.slice(7) : ham;
+}
+
+function hizSiniriKontrolEt(ip: string): { izinli: boolean; kalanSaniye: number } {
+  const simdi = Date.now();
+  if (ipIstekSayaclari.size > 500) {
+    for (const [anahtar, kayit] of ipIstekSayaclari.entries()) {
+      if (kayit.sifirlamaZamani <= simdi) ipIstekSayaclari.delete(anahtar);
+    }
+  }
+  const mevcut = ipIstekSayaclari.get(ip);
+  if (!mevcut || mevcut.sifirlamaZamani <= simdi) {
+    ipIstekSayaclari.set(ip, { sayac: 1, sifirlamaZamani: simdi + HIZ_SINIRI_PENCERE_MS });
+    return { izinli: true, kalanSaniye: 0 };
+  }
+  mevcut.sayac += 1;
+  if (mevcut.sayac > HIZ_SINIRI_MAKS_ISTEK) {
+    return {
+      izinli: false,
+      kalanSaniye: Math.max(1, Math.ceil((mevcut.sifirlamaZamani - simdi) / 1000))
+    };
+  }
+  return { izinli: true, kalanSaniye: 0 };
+}
+
+function sihirliBaytlarlaGorselTuruTespitEt(tampon: Buffer): string | null {
+  if (tampon.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    tampon[0] === 0x89 &&
+    tampon[1] === 0x50 &&
+    tampon[2] === 0x4e &&
+    tampon[3] === 0x47 &&
+    tampon[4] === 0x0d &&
+    tampon[5] === 0x0a &&
+    tampon[6] === 0x1a &&
+    tampon[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  // JPEG: FF D8 FF
+  if (tampon[0] === 0xff && tampon[1] === 0xd8 && tampon[2] === 0xff) {
+    return 'jpg';
+  }
+  // GIF: GIF87a / GIF89a
+  if (
+    tampon[0] === 0x47 &&
+    tampon[1] === 0x49 &&
+    tampon[2] === 0x46 &&
+    tampon[3] === 0x38 &&
+    (tampon[4] === 0x37 || tampon[4] === 0x39) &&
+    tampon[5] === 0x61
+  ) {
+    return 'gif';
+  }
+  // WEBP: RIFF....WEBP
+  if (
+    tampon.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    tampon.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  // AVIF: ....ftypavif / ....ftypavis
+  if (tampon.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const marka = tampon.subarray(8, 12).toString('ascii');
+    if (marka === 'avif' || marka === 'avis') {
+      return 'avif';
+    }
+  }
+  return null;
+}
 
 export function gorselYuklemeRotasiOlustur(): Router {
   const router = Router();
@@ -28,9 +111,17 @@ export function gorselYuklemeRotasiOlustur(): Router {
 
   router.post('/', async (req, res) => {
     try {
+      const hizKontrol = hizSiniriKontrolEt(istemciIpAl(req));
+      if (!hizKontrol.izinli) {
+        res.status(429).json({
+          basarili: false,
+          hata: `Çok fazla görsel yükleme isteği. Lütfen ${hizKontrol.kalanSaniye} saniye sonra tekrar deneyiniz.`
+        });
+        return;
+      }
+
       const govde = (req.body || {}) as {
         resimBase64?: unknown;
-        dosyaAdi?: unknown;
         klasor?: unknown;
       };
 
@@ -53,7 +144,7 @@ export function gorselYuklemeRotasiOlustur(): Router {
       }
 
       const mimeTipi = eslesme[1].toLowerCase();
-      const uzanti = UZANTI_HARITASI[mimeTipi] || 'webp';
+      const beklenenUzanti = UZANTI_HARITASI[mimeTipi];
       const tampon = Buffer.from(eslesme[2], 'base64');
 
       if (tampon.length === 0 || tampon.length > MAKS_BAYT) {
@@ -61,12 +152,17 @@ export function gorselYuklemeRotasiOlustur(): Router {
         return;
       }
 
-      const hamAd =
-        typeof govde.dosyaAdi === 'string' && govde.dosyaAdi.trim() !== ''
-          ? path.basename(govde.dosyaAdi.trim())
-          : `afyon_${klasor}_${Date.now()}.${uzanti}`;
-      const temizAd = hamAd.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const nihaiDosyaAdi = temizAd.includes('.') ? temizAd : `${temizAd}.${uzanti}`;
+      const gercekUzanti = sihirliBaytlarlaGorselTuruTespitEt(tampon);
+      if (!gercekUzanti || (beklenenUzanti && gercekUzanti !== beklenenUzanti)) {
+        res.status(400).json({
+          basarili: false,
+          hata: 'Görsel dosya imzası geçersiz veya beyan edilen türle uyuşmuyor.'
+        });
+        return;
+      }
+
+      const rastgeleEk = crypto.randomBytes(6).toString('hex');
+      const nihaiDosyaAdi = `afyon_${klasor}_${Date.now()}_${rastgeleEk}.${gercekUzanti}`;
 
       // 1. Önce uzak cPanel sunucusuna köprülemeyi dene
       try {

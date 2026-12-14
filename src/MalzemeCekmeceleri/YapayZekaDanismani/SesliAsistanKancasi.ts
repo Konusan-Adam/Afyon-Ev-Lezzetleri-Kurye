@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 // Tarayıcı Ses Tanıma ve Seslendirme Kancası
 export function useSesliAsistan() {
   const [dinliyorMu, setDinliyorMu] = useState<boolean>(false);
+  const [sesHatasi, setSesHatasi] = useState<string>('');
   const [sesliOkumaAktif, setSesliOkumaAktif] = useState<boolean>(() => {
     try {
       const kayitli = localStorage.getItem('afyon_danisman_sesli_okuma');
@@ -73,10 +74,13 @@ export function useSesliAsistan() {
   // Mikrofon ile ses dinlemeyi başlat
   const mikrofonuBaslat = useCallback((sonucOldugunda: (metin: string) => void) => {
     if (typeof window === 'undefined') return;
+    setSesHatasi('');
 
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert('Tarayıcınız sesle girişi desteklemiyor. Lütfen klavye ile yazınız.');
+      const uyari = 'Tarayıcınız sesle girişi desteklemiyor. Lütfen klavye ile yazınız.';
+      setSesHatasi(uyari);
+      console.warn('[Sesli Asistan]:', uyari);
       return;
     }
 
@@ -135,6 +139,7 @@ export function useSesliAsistan() {
 
   return {
     dinliyorMu,
+    sesHatasi,
     sesliOkumaAktif,
     sesliOkumaDurumuDegistir,
     metniSeslendir,

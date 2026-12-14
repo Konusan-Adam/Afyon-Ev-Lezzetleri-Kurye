@@ -22,7 +22,6 @@ export const useKuryeCanliPaketler = (
   const [yukleniyor, setYukleniyor] = useState(true);
 
   const aktifHavuzRef = useRef<any[]>([]);
-  const kuryeSiparisleriRef = useRef<any[]>([]);
   const tamamlananArsivRef = useRef<any[]>([]);
 
   const listeleriBirlestir = useCallback(() => {
@@ -42,7 +41,7 @@ export const useKuryeCanliPaketler = (
       }
     });
 
-    for (const fbSip of [...aktifHavuzRef.current, ...kuryeSiparisleriRef.current]) {
+    for (const fbSip of aktifHavuzRef.current) {
       const kod = fbSip.siparis_kodu || fbSip.siparisKodu || fbSip.id;
       if (kod) {
         const onceki = harita.get(kod) || {};
@@ -85,7 +84,6 @@ export const useKuryeCanliPaketler = (
     listeleriBirlestir();
 
     let aktifHavuzAbonelik = () => {};
-    let kuryeSiparisAbonelik = () => {};
     let tamamlananAbonelik = () => {};
 
     if (kuryeId) {
@@ -96,7 +94,7 @@ export const useKuryeCanliPaketler = (
           tamamlananArsivRef.current = liste;
           listeleriBirlestir();
         },
-        20000
+        30000
       );
     }
 
@@ -109,26 +107,15 @@ export const useKuryeCanliPaketler = (
           listeleriBirlestir();
         }
       );
-
-      if (kuryeId) {
-        kuryeSiparisAbonelik = guvenliSorguDinle<any>(
-          'siparisler',
-          [where('kurye_id', '==', kuryeId), limit(40)],
-          (liste) => {
-            kuryeSiparisleriRef.current = liste;
-            listeleriBirlestir();
-          }
-        );
-      }
     }
 
     // Sadece elde `kurye_geliyor` aşamasında paket varsa 5 dk zaman aşımını kontrol et (boş sorgu atmaz)
     const zamanAsimiInterval = setInterval(() => {
-      const bekleyenAdayVarMi = [...aktifHavuzRef.current, ...kuryeSiparisleriRef.current].some(
+      const bekleyenAdayVarMi = aktifHavuzRef.current.some(
         (s) => s?.asama === 'kurye_geliyor' && !s?.kurye_teslim_aldi_mi && s?.kurye_alis_zamani
       );
       if (bekleyenAdayVarMi) {
-        kuryeZamanAsimiKontrolEt([...aktifHavuzRef.current, ...kuryeSiparisleriRef.current]);
+        kuryeZamanAsimiKontrolEt(aktifHavuzRef.current);
       }
     }, 30000);
 
@@ -146,7 +133,6 @@ export const useKuryeCanliPaketler = (
     return () => {
       clearInterval(zamanAsimiInterval);
       aktifHavuzAbonelik();
-      kuryeSiparisAbonelik();
       tamamlananAbonelik();
       window.removeEventListener('afyon_siparis_durum_degisti', yerelDurumDinle);
       window.removeEventListener('afyon_siparis_eklendi', yerelDurumDinle);

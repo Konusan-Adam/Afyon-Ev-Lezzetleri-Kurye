@@ -80,7 +80,7 @@ export const KuryeHaritaModali: React.FC<KuryeHaritaModaliProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200 font-sans">
-      <div className="w-full max-w-3xl bg-[#140618] border border-purple-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-3xl bg-[#140618] border border-purple-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]">
         {/* Başlık Barı */}
         <div className="px-5 py-4 bg-[#230B2A] border-b border-purple-800/60 flex items-center justify-between text-white">
           <div className="flex items-center gap-2.5">
@@ -107,8 +107,8 @@ export const KuryeHaritaModali: React.FC<KuryeHaritaModaliProps> = ({
         </div>
 
         {/* Harita Alanı */}
-        <div className="relative flex-1 min-h-[380px] bg-[#100313]">
-          <div ref={mapContainerRef} className="w-full h-full min-h-[380px]" />
+        <div className="relative h-[45dvh] min-h-[250px] sm:min-h-[360px] bg-[#100313]">
+          <div ref={mapContainerRef} className="w-full h-full" />
           
           {/* Bilgi Kartı */}
           <div className="absolute top-4 left-4 z-[1000] bg-[#180A1F]/90 backdrop-blur-md border border-purple-700/80 rounded-2xl p-3 shadow-xl text-white flex items-center gap-4 text-xs">

@@ -9,7 +9,8 @@ import {
   BatteryCharging,
   Bell,
   Clock,
-  FileCheck2
+  FileCheck2,
+  AlertCircle
 } from 'lucide-react';
 import { kullaniciHafizasiKullan } from '@/src/OrtakHavuz/KullaniciHafizasi';
 import { KuryeCuzdanSekmesi } from './KuryeCuzdanSekmesi';
@@ -35,6 +36,7 @@ import { TezgahBildirimCubugu } from '../Bilesenler/TezgahBildirimCubugu';
 import { kuryeZiliCal, kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
 import { zilAyariniYukle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
 import {
+  androidGorevDurumuAyarla,
   androidOrtamiMi,
   androidOturumAyarla,
   androidOturumKapat,
@@ -45,6 +47,10 @@ import {
 import { useApkGuncelleme } from '@/src/MalzemeCekmeceleri/AndroidKopru/useApkGuncelleme';
 import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
 import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
+import {
+  MARIADB_BAGLANTI_OLAYI,
+  sonMariaDbBaglantiHatasiGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export const KuryePaneli: React.FC = () => {
   const { aktifKullanici, cikisYap } = kullaniciHafizasiKullan();
@@ -63,8 +69,11 @@ export const KuryePaneli: React.FC = () => {
   const [sozlesmeModaliAcik, setSozlesmeModaliAcik] = useState(false);
   const [zilModaliAcik, setZilModaliAcik] = useState(false);
   const [mobilMenuAcik, setMobilMenuAcik] = useState(false);
+  const [durumDegisiyor, setDurumDegisiyor] = useState(false);
   const [bilgiMesaji, setBilgiMesaji] = useState('');
+  const [sunucuHatasi, setSunucuHatasi] = useState<string>(() => sonMariaDbBaglantiHatasiGetir());
   const mobilMenuRef = useRef<HTMLDivElement | null>(null);
+  const bilgiZamanlayiciRef = useRef<number | null>(null);
 
   const kuryeId = aktifKullanici?.kimlik || aktifKullanici?.id || 'kurye-1';
   const kuryeAdi = aktifKullanici?.ad_soyad || 'Kurye';
@@ -85,10 +94,11 @@ export const KuryePaneli: React.FC = () => {
     uyariyiKapat: guncellemeUyariKapat
   } = useApkGuncelleme();
 
-  // Android native arka plan dinleyici servisine kurye kimliğini ve zil ayarını aktar
+  // Android native arka plan dinleyici servisine kurye kimliğini, görev durumunu ve zil ayarını aktar
   useEffect(() => {
     if (androidIcinde && kuryeId) {
       androidOturumAyarla(kuryeId, kuryeAdi, aktifKullanici?.rol || 'kurye');
+      androidGorevDurumuAyarla(gorevde);
       const mevcutZil = zilAyariniYukle();
       androidZilAyarla(
         mevcutZil.seciliKimlik,
@@ -96,7 +106,7 @@ export const KuryePaneli: React.FC = () => {
         mevcutZil.seciliKimlik === 'ozel' ? mevcutZil.ozelSesVeriUrl : ''
       );
     }
-  }, [androidIcinde, kuryeId, kuryeAdi, aktifKullanici?.rol]);
+  }, [androidIcinde, kuryeId, kuryeAdi, aktifKullanici?.rol, gorevde]);
 
   // Dışarı tıklanınca mobil aksiyon menüsünü kapat
   useEffect(() => {
@@ -110,14 +120,28 @@ export const KuryePaneli: React.FC = () => {
     return () => document.removeEventListener('mousedown', disariTiklandi);
   }, [mobilMenuAcik]);
 
-  // 🔔 Kurye Dağıtım & Paket Var Canlı Dedektörü
-  const { yeniPaketUyarisi, uyariKapat } = useKuryeBildirimleri(kuryeId);
+  useEffect(() => {
+    const baglantiDinle = (olay: Event) => {
+      const detay = (olay as CustomEvent<{ bagliMi?: boolean; hataMesaji?: string }>).detail;
+      setSunucuHatasi(detay?.bagliMi ? '' : detay?.hataMesaji || 'Sunucuya ulaşılamıyor.');
+    };
+    window.addEventListener(MARIADB_BAGLANTI_OLAYI, baglantiDinle);
+    return () => {
+      window.removeEventListener(MARIADB_BAGLANTI_OLAYI, baglantiDinle);
+      if (bilgiZamanlayiciRef.current !== null) {
+        window.clearTimeout(bilgiZamanlayiciRef.current);
+      }
+    };
+  }, []);
 
   const { aktifPaketler, teslimEdilenler, paketiAl, paketiTeslimAldiBildir, teslimEt, paketiIptalEt } = useKuryeCanliPaketler(
     kuryeId,
     kuryeAdi,
     kuryeTelefon
   );
+
+  // 🔔 Kurye Dağıtım & Paket Var Canlı Dedektörü (ek Firestore sorgusu açmadan aktifPaketler'i kullanır)
+  const { yeniPaketUyarisi, uyariKapat } = useKuryeBildirimleri(kuryeId, aktifPaketler);
 
   const {
     aktifSubeSiparisleri,
@@ -165,7 +189,13 @@ export const KuryePaneli: React.FC = () => {
 
   const mesajGoster = (mesaj: string) => {
     setBilgiMesaji(mesaj);
-    setTimeout(() => setBilgiMesaji(''), 4000);
+    if (bilgiZamanlayiciRef.current !== null) {
+      window.clearTimeout(bilgiZamanlayiciRef.current);
+    }
+    bilgiZamanlayiciRef.current = window.setTimeout(() => {
+      setBilgiMesaji('');
+      bilgiZamanlayiciRef.current = null;
+    }, 4000);
   };
 
   const paketAlVeBildir = async (id: string, tahminiDakika: number = 15) => {
@@ -221,26 +251,46 @@ export const KuryePaneli: React.FC = () => {
   };
 
   const gorevDurumunuDegistir = async () => {
+    if (durumDegisiyor) return;
     const yeniGorevde = !gorevde;
+    setDurumDegisiyor(true);
     setGorevde(yeniGorevde);
-    mesajGoster(
-      yeniGorevde
-        ? 'Görev moduna geçildi. GPS ve paket alımı aktif.'
-        : 'Molaya geçildi. GPS yayını duraklatıldı.'
-    );
-    await kuryeDurumunuFirebaseKaydet(kuryeId, yeniGorevde);
+    try {
+      await kuryeDurumunuFirebaseKaydet(kuryeId, yeniGorevde);
+      mesajGoster(
+        yeniGorevde
+          ? 'Görev moduna geçildi. GPS ve paket alımı aktif.'
+          : 'Molaya geçildi. GPS yayını duraklatıldı.'
+      );
+    } catch (err) {
+      console.warn('Görev durumu kaydedilemedi:', err);
+      setGorevde(!yeniGorevde);
+      mesajGoster('Görev durumu sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol ediniz.');
+    } finally {
+      setDurumDegisiyor(false);
+    }
   };
 
   const guvenliCikisYap = async () => {
-    kuryeZiliSustur();
-    androidOturumKapat();
-    await kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi');
-    await kuryeDurumunuFirebaseKaydet(kuryeId, false);
-    cikisYap();
+    if (durumDegisiyor) return;
+    setDurumDegisiyor(true);
+    try {
+      kuryeZiliSustur();
+      androidOturumKapat();
+      await Promise.allSettled([
+        kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi'),
+        kuryeDurumunuFirebaseKaydet(kuryeId, false)
+      ]);
+    } catch (err) {
+      console.warn('Güvenli çıkış sırasında pasifleştirme uyarısı:', err);
+    } finally {
+      setDurumDegisiyor(false);
+      cikisYap();
+    }
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#0C020E] text-gray-100 font-sans select-none pb-28">
+    <div className="w-full min-h-dvh bg-[#0C020E] text-gray-100 font-sans select-none pb-[max(7rem,calc(env(safe-area-inset-bottom)+5.5rem))]">
       
       {/* 🔔 YENİ PAKET HAZIR CANLI FLAŞ BİLDİRİMİ & KORNA ALARMI */}
       <KuryeYeniPaketUyarisi 
@@ -289,8 +339,9 @@ export const KuryePaneli: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              disabled={durumDegisiyor}
               onClick={gorevDurumunuDegistir}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
                 gorevde
                   ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50'
                   : 'bg-amber-950/70 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
@@ -305,7 +356,7 @@ export const KuryePaneli: React.FC = () => {
             <div className="hidden md:flex items-center gap-2">
               <TezgahBildirimCubugu
                 panelTuru="kurye"
-                onSesTesti={() => kuryeZiliCal('Korna Testi 🛵', 'Kurye arka plan paketi uyarısı hazır.')}
+                onSesTesti={() => kuryeZiliCal('Korna Testi 🛵', 'Kurye arka plan paketi uyarısı hazır.', { sesTestiMi: true })}
               />
 
               <button
@@ -326,6 +377,16 @@ export const KuryePaneli: React.FC = () => {
               >
                 <FileCheck2 className="w-3.5 h-3.5" />
                 <span>Sözleşmelerim</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSozlesmeModaliAcik(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#240B2C] hover:bg-[#34123F] border border-[#4D1E57] text-emerald-300 text-xs font-bold transition-all cursor-pointer"
+                title="Hızlı Sözleşme Onayı"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Hızlı Onay</span>
               </button>
 
               {androidIcinde && !pilMuafiyetiVar && (
@@ -372,7 +433,9 @@ export const KuryePaneli: React.FC = () => {
                     <TezgahBildirimCubugu
                       panelTuru="kurye"
                       onSesTesti={() => {
-                        kuryeZiliCal('Korna Testi 🛵', 'Kurye arka plan paketi uyarısı hazır.');
+                        kuryeZiliCal('Korna Testi 🛵', 'Kurye arka plan paketi uyarısı hazır.', {
+                          sesTestiMi: true
+                        });
                         setMobilMenuAcik(false);
                       }}
                     />
@@ -473,6 +536,13 @@ export const KuryePaneli: React.FC = () => {
                 damgası dosyalarınızı inceleyip indirebilirsiniz.
               </p>
             </div>
+          </div>
+        )}
+
+        {sunucuHatasi && (
+          <div className="p-3 rounded-2xl bg-rose-950/75 border border-rose-500/50 text-rose-200 text-xs flex items-center gap-2.5 shadow-md">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{sunucuHatasi}</span>
           </div>
         )}
 

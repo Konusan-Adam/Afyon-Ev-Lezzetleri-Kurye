@@ -68,6 +68,11 @@ export function useCanliHakedisTalepleri(kuryeId?: string) {
     setTalepler((onceki) => [yeni, ...onceki]);
     try {
       const kaydedildi = await mariaDbBelgeKaydet('hakedis_talepleri', yeni.id, yeni, true);
+      if (!kaydedildi) {
+        setTalepler((onceki) => onceki.filter((t) => t.id !== yeni.id));
+        return false;
+      }
+
       patronBildirimiEkle(
         'hakedis_talebi',
         'Yeni Hakediş Çekim Talebi 💰',
@@ -92,9 +97,10 @@ export function useCanliHakedisTalepleri(kuryeId?: string) {
       }).catch((err) => {
         console.warn('Hakediş talebi hukuki damga uyarısı:', err);
       });
-      return kaydedildi;
+      return true;
     } catch (err) {
       console.warn('Yeni hakediş talebi kaydetme hatası:', err);
+      setTalepler((onceki) => onceki.filter((t) => t.id !== yeni.id));
       return false;
     }
   };

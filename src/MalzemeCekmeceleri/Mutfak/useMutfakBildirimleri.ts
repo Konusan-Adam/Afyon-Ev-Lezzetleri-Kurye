@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
+import { limit, where } from 'firebase/firestore';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { guvenliSorguDinle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
 import { mutfakZiliCal } from './MutfakZilServisi';
 import { mutfakTeslimZiliCal } from '@/src/MalzemeCekmeceleri/MutfakTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
@@ -86,10 +87,13 @@ export function useMutfakBildirimleri(mutfakId: string) {
     window.addEventListener('afyon_yeni_mutfak_siparisi', yerelOlayDinle);
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
 
-    // 2. Canlı Firebase Dinleyicisi
+    // 2. Canlı Firebase Dinleyicisi (yalnızca ilgili durumlar ve en fazla 30 kayıt)
     let abonelikDurdur = () => {};
     if (canliFirebaseAktifMi()) {
-      abonelikDurdur = koleksiyonuCanliDinle<any>('siparisler', (liste) => {
+      abonelikDurdur = guvenliSorguDinle<any>(
+        'siparisler',
+        [where('durum', 'in', ['hazirlaniyor', 'teslim_edildi']), limit(30)],
+        (liste) => {
         if (!Array.isArray(liste)) return;
 
         if (ilkYukleme.current) {

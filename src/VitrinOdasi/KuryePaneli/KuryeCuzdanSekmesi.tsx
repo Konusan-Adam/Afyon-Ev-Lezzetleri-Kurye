@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Wallet,
   CreditCard,
@@ -17,7 +17,41 @@ import { useCanliHakedisTalepleri } from '@/src/MalzemeCekmeceleri/useCanliHaked
 import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
 import { useKuryeHakedisHareketleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeHakedisHareketleri';
 import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
-import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
+import {
+  MARIADB_BAGLANTI_OLAYI,
+  mariaDbBelgeKaydet,
+  sonMariaDbBaglantiHatasiGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
+
+function turkIbanNormalizeEt(ham: string): string {
+  return String(ham || '')
+    .replace(/\s+/g, '')
+    .toUpperCase();
+}
+
+function turkIbanGecerliMi(ham: string): boolean {
+  const temiz = turkIbanNormalizeEt(ham);
+  if (!/^TR\d{24}$/.test(temiz)) return false;
+
+  const yenidenDizilmis = temiz.slice(4) + temiz.slice(0, 4);
+  let mod = 0;
+  for (let i = 0; i < yenidenDizilmis.length; i++) {
+    const kod = yenidenDizilmis.charCodeAt(i);
+    if (kod >= 65 && kod <= 90) {
+      const harfDegeri = kod - 55;
+      mod = (mod * 10 + Math.floor(harfDegeri / 10)) % 97;
+      mod = (mod * 10 + (harfDegeri % 10)) % 97;
+    } else {
+      mod = (mod * 10 + Number(yenidenDizilmis[i])) % 97;
+    }
+  }
+  return mod === 1;
+}
+
+function turkIbanFormatla(ham: string): string {
+  const temiz = turkIbanNormalizeEt(ham).slice(0, 26);
+  return temiz.replace(/(.{4})/g, '$1 ').trim();
+}
 
 interface KuryeCuzdanSekmesiProps {
   kuryeId?: string;
@@ -44,12 +78,36 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   const [bankaSubesi, setBankaSubesi] = useState(guncelKullanici?.banka_subesi || '');
   const [iban, setIban] = useState(guncelKullanici?.iban || '');
   const [ibanDuzenlemeModu, setIbanDuzenlemeModu] = useState(!guncelKullanici?.iban);
+  const [ibanKaydediliyor, setIbanKaydediliyor] = useState(false);
+  const [ibanHataMesaji, setIbanHataMesaji] = useState('');
 
   // Çekim Talebi Formu
   const [cekimTutari, setCekimTutari] = useState<number | ''>('');
+  const [talepGonderiliyor, setTalepGonderiliyor] = useState(false);
   const [islemBasarili, setIslemBasarili] = useState(false);
   const [hataMesaji, setHataMesaji] = useState('');
-  const [, setGuncellemeSayaci] = useState(0);
+  const [sunucuHatasi, setSunucuHatasi] = useState<string>(() => sonMariaDbBaglantiHatasiGetir());
+
+  useEffect(() => {
+    const dinle = (olay: Event) => {
+      const detay = (olay as CustomEvent<{ bagliMi?: boolean; hataMesaji?: string }>).detail;
+      setSunucuHatasi(detay?.bagliMi ? '' : detay?.hataMesaji || 'Sunucuya ulaşılamıyor.');
+    };
+    window.addEventListener(MARIADB_BAGLANTI_OLAYI, dinle);
+    return () => window.removeEventListener(MARIADB_BAGLANTI_OLAYI, dinle);
+  }, []);
+
+  useEffect(() => {
+    if (ibanDuzenlemeModu || !canliKullaniciVerisi) return;
+    if (canliKullaniciVerisi.hesap_sahibi) setHesapSahibi(String(canliKullaniciVerisi.hesap_sahibi));
+    if (canliKullaniciVerisi.banka_adi) setBankaAdi(String(canliKullaniciVerisi.banka_adi));
+    if (canliKullaniciVerisi.banka_subesi !== undefined) {
+      setBankaSubesi(String(canliKullaniciVerisi.banka_subesi || ''));
+    }
+    if (canliKullaniciVerisi.iban) {
+      setIban(String(canliKullaniciVerisi.iban));
+    }
+  }, [canliKullaniciVerisi, ibanDuzenlemeModu]);
 
   const tabanKuryeUcreti = Number(kuryeAyarlari?.taban_ucret) || 35;
 
@@ -129,24 +187,58 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   const cekilebilirNetBakiye = Math.max(0, toplamHakEdilen - odenenToplam - bekleyenToplam);
 
   const ibanKaydet = async () => {
-    setIbanDuzenlemeModu(false);
-    if (kuryeId) {
-      try {
-        await mariaDbBelgeKaydet('kullanicilar', kuryeId, {
-          iban: iban.trim(),
-          banka_adi: bankaAdi.trim(),
-          banka_subesi: bankaSubesi.trim(),
-          hesap_sahibi: hesapSahibi.trim()
-        });
-      } catch (err) {
-        console.warn('IBAN kaydetme hatası:', err);
+    setIbanHataMesaji('');
+    const temizSahip = hesapSahibi.trim();
+    const temizBanka = bankaAdi.trim();
+    const temizIban = turkIbanNormalizeEt(iban);
+
+    if (temizSahip.length < 3) {
+      setIbanHataMesaji('Lütfen geçerli bir hesap sahibi ad soyad bilgisi giriniz.');
+      return;
+    }
+    if (temizBanka.length < 2) {
+      setIbanHataMesaji('Lütfen banka adını giriniz.');
+      return;
+    }
+    if (!turkIbanGecerliMi(temizIban)) {
+      setIbanHataMesaji('Lütfen TR ile başlayan geçerli 26 haneli bir Türk IBAN numarası giriniz.');
+      return;
+    }
+
+    const formatliIban = turkIbanFormatla(temizIban);
+    setIban(formatliIban);
+
+    if (!kuryeId) {
+      setIbanDuzenlemeModu(false);
+      return;
+    }
+
+    setIbanKaydediliyor(true);
+    try {
+      const kaydedildi = await mariaDbBelgeKaydet('kullanicilar', kuryeId, {
+        iban: formatliIban,
+        banka_adi: temizBanka,
+        banka_subesi: bankaSubesi.trim(),
+        hesap_sahibi: temizSahip
+      });
+      if (!kaydedildi) {
+        setIbanHataMesaji('IBAN bilgileri sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol edip tekrar deneyiniz.');
+        return;
       }
+      setIbanDuzenlemeModu(false);
+    } catch (err) {
+      console.warn('IBAN kaydetme hatası:', err);
+      setIbanHataMesaji('IBAN kaydedilirken beklenmeyen bir bağlantı hatası oluştu.');
+    } finally {
+      setIbanKaydediliyor(false);
     }
   };
 
   const talepGonder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (talepGonderiliyor) return;
     setHataMesaji('');
+    setIslemBasarili(false);
 
     if (!cekimTutari || Number(cekimTutari) <= 0) {
       setHataMesaji('Lütfen geçerli bir çekim tutarı yazınız.');
@@ -160,37 +252,56 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       setHataMesaji(`Çekilebilir bakiyenizden (${cekilebilirNetBakiye} ₺) fazla tutar talep edemezsiniz.`);
       return;
     }
-    if (!iban.trim() || !hesapSahibi.trim()) {
-      setHataMesaji('Lütfen geçerli bir IBAN ve Hesap Sahibi adı giriniz.');
+    if (!turkIbanGecerliMi(iban) || hesapSahibi.trim().length < 3 || bankaAdi.trim().length < 2) {
+      setHataMesaji('Çekim talebi öncesi geçerli bir TR IBAN, Banka Adı ve Hesap Sahibi kaydetmelisiniz.');
+      setIbanDuzenlemeModu(true);
       return;
     }
 
-    const yeniTalepId = `hak-kurye-${Date.now()}`;
-    await yeniTalepOlustur({
-      id: yeniTalepId,
-      rol_tipi: 'kurye',
-      kurye_id: kuryeId,
-      kurye_adi: kuryeAdi,
-      kurye_telefon: aktifKullanici?.telefon || '',
-      mutfak_id: '',
-      mutfak_adi: kuryeAdi,
-      tutar: Number(cekimTutari),
-      iban: iban.trim(),
-      hesap_sahibi: hesapSahibi.trim(),
-      banka_adi: bankaAdi.trim(),
-      ...(bankaSubesi.trim() ? { banka_subesi: bankaSubesi.trim() } : {}),
-      talep_tarihi: new Date().toLocaleString('tr-TR'),
-      durum: 'beklemede'
-    } as any);
+    setTalepGonderiliyor(true);
+    try {
+      const yeniTalepId = `hak-kurye-${Date.now()}`;
+      const basarili = await yeniTalepOlustur({
+        id: yeniTalepId,
+        rol_tipi: 'kurye',
+        kurye_id: kuryeId,
+        kurye_adi: kuryeAdi,
+        kurye_telefon: aktifKullanici?.telefon || '',
+        mutfak_id: '',
+        mutfak_adi: kuryeAdi,
+        tutar: Number(cekimTutari),
+        iban: turkIbanFormatla(iban),
+        hesap_sahibi: hesapSahibi.trim(),
+        banka_adi: bankaAdi.trim(),
+        ...(bankaSubesi.trim() ? { banka_subesi: bankaSubesi.trim() } : {}),
+        talep_tarihi: new Date().toLocaleString('tr-TR'),
+        durum: 'beklemede'
+      } as any);
 
-    setCekimTutari('');
-    setIslemBasarili(true);
-    setGuncellemeSayaci((s) => s + 1);
-    setTimeout(() => setIslemBasarili(false), 4000);
+      if (!basarili) {
+        setHataMesaji('Çekim talebi sunucuya iletilemedi. İnternet bağlantınızı kontrol edip tekrar deneyiniz.');
+        return;
+      }
+
+      setCekimTutari('');
+      setIslemBasarili(true);
+      setTimeout(() => setIslemBasarili(false), 4000);
+    } catch (err) {
+      console.warn('Çekim talebi gönderme hatası:', err);
+      setHataMesaji('Çekim talebi oluşturulurken bir hata meydana geldi.');
+    } finally {
+      setTalepGonderiliyor(false);
+    }
   };
 
   return (
     <div className="space-y-6 font-sans text-white">
+      {sunucuHatasi && (
+        <div className="p-3 rounded-2xl bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>Hakediş sunucusu ile bağlantı kurulamadı ({sunucuHatasi}). Gösterilen tutarlar güncel olmayabilir.</span>
+        </div>
+      )}
       
       {/* 4 Ana Finansal Gösterge Kartı */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -273,18 +384,27 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
               </div>
               <button
                 type="button"
+                disabled={ibanKaydediliyor}
                 onClick={() => {
                   if (ibanDuzenlemeModu) {
                     ibanKaydet();
                   } else {
+                    setIbanHataMesaji('');
                     setIbanDuzenlemeModu(true);
                   }
                 }}
-                className="text-[11px] text-amber-400 hover:underline font-bold cursor-pointer"
+                className="text-[11px] text-amber-400 hover:underline font-bold cursor-pointer disabled:opacity-50"
               >
-                {ibanDuzenlemeModu ? 'Kaydet' : 'Değiştir'}
+                {ibanKaydediliyor ? 'Kaydediliyor...' : ibanDuzenlemeModu ? 'Kaydet' : 'Değiştir'}
               </button>
             </div>
+
+            {ibanHataMesaji && (
+              <div className="p-2.5 rounded-xl bg-rose-950/80 border border-rose-500 text-rose-200 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{ibanHataMesaji}</span>
+              </div>
+            )}
 
             {ibanDuzenlemeModu ? (
               <div className="space-y-2.5 pt-1 text-xs">
@@ -293,7 +413,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                   <input
                     type="text"
                     value={hesapSahibi}
-                    onChange={(e) => setHesapSahibi(e.target.value)}
+                    onChange={(e) => {
+                      setHesapSahibi(e.target.value);
+                      setIbanHataMesaji('');
+                    }}
                     className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 text-white outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -303,7 +426,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                     <input
                       type="text"
                       value={bankaAdi}
-                      onChange={(e) => setBankaAdi(e.target.value)}
+                      onChange={(e) => {
+                        setBankaAdi(e.target.value);
+                        setIbanHataMesaji('');
+                      }}
                       placeholder="Örn: İş Bankası"
                       className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 text-white outline-none focus:border-emerald-400"
                     />
@@ -320,13 +446,17 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                   </div>
                 </div>
                 <div>
-                  <label className="text-purple-200/75 block text-[10px] mb-1">IBAN Numarası</label>
+                  <label className="text-purple-200/75 block text-[10px] mb-1">IBAN Numarası (TR + 24 Hane)</label>
                   <input
                     type="text"
+                    maxLength={32}
                     value={iban}
-                    onChange={(e) => setIban(e.target.value)}
-                    placeholder="TR00 0000 0000..."
-                    className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 font-mono text-emerald-300 font-bold outline-none focus:border-emerald-400"
+                    onChange={(e) => {
+                      setIban(turkIbanFormatla(e.target.value));
+                      setIbanHataMesaji('');
+                    }}
+                    placeholder="TR00 0000 0000 0000 0000 0000 00"
+                    className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 font-mono text-emerald-300 font-bold uppercase outline-none focus:border-emerald-400"
                   />
                 </div>
               </div>
@@ -403,15 +533,21 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
 
             <button
               type="submit"
-              disabled={cekilebilirNetBakiye < 300}
-              className={`w-full py-2.5 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg ${
+              disabled={talepGonderiliyor || cekilebilirNetBakiye < 300}
+              className={`w-full py-2.5 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-60 ${
                 cekilebilirNetBakiye >= 300
                   ? 'bg-emerald-500 hover:bg-emerald-400 text-[#180A1F] shadow-emerald-500/20'
                   : 'bg-[#2B1130] text-purple-300/60 cursor-not-allowed border border-[#4D1E57]'
               }`}
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{cekilebilirNetBakiye < 300 ? 'Minimum Çekim Tutarı 300 ₺' : 'Kurye Hakediş Çekim Talebi Ver'}</span>
+              <span>
+                {talepGonderiliyor
+                  ? 'Talep Gönderiliyor...'
+                  : cekilebilirNetBakiye < 300
+                  ? 'Minimum Çekim Tutarı 300 ₺'
+                  : 'Kurye Hakediş Çekim Talebi Ver'}
+              </span>
             </button>
           </form>
         </div>

@@ -60,6 +60,32 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   const benimUzerimde = paket.kurye_id === kuryeId;
   const mutfaktanAlindi = durum === 'yolda' || asama === 'kuryede' || asama === 'kurye_geliyor_musteriye';
 
+  const handlePaketAl = async () => {
+    if (islemde) return;
+    setIslemde(true);
+    setHataMesaji('');
+    try {
+      await onPaketAl(paket.id || siparisKodu, tahminiDakika);
+    } catch (err: any) {
+      setHataMesaji(err?.message || 'Paket üzerinize alınırken hata oluştu.');
+    } finally {
+      setIslemde(false);
+    }
+  };
+
+  const handleMutfaktanTeslimAldi = async () => {
+    if (islemde) return;
+    setIslemde(true);
+    setHataMesaji('');
+    try {
+      await onPaketiTeslimAldi(paket.id || siparisKodu);
+    } catch (err: any) {
+      setHataMesaji(err?.message || 'Paket teslim alma bildirimi başarısız oldu.');
+    } finally {
+      setIslemde(false);
+    }
+  };
+
   const handlePinTeslimat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pinGirdisi.trim()) {
@@ -177,22 +203,24 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onPaketAl(paket.id || siparisKodu, tahminiDakika)}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#18071C] font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
+              disabled={islemde}
+              onClick={handlePaketAl}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#18071C] font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Bike className="w-4 h-4" />
-              <span>Paketi Üzerime Al 🛵</span>
+              <span>{islemde ? 'Paket Alınıyor...' : 'Paketi Üzerime Al 🛵'}</span>
             </button>
           </div>
         ) : !mutfaktanAlindi ? (
           <div className="w-full space-y-2">
             <button
               type="button"
-              onClick={() => onPaketiTeslimAldi(paket.id || siparisKodu)}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-500 text-white font-black text-xs shadow-md shadow-purple-600/20 flex items-center justify-center gap-2 cursor-pointer transition-all"
+              disabled={islemde}
+              onClick={handleMutfaktanTeslimAldi}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-500 text-white font-black text-xs shadow-md shadow-purple-600/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              <span>Mutfaktan Teslim Aldım (Yola Çık) 📦</span>
+              <span>{islemde ? 'İşleniyor...' : 'Mutfaktan Teslim Aldım (Yola Çık) 📦'}</span>
             </button>
             {onPaketiIptalEt && (
               <button
@@ -253,6 +281,8 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
                 <KeyRound className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   value={pinGirdisi}
                   onChange={(e) => setPinGirdisi(e.target.value)}

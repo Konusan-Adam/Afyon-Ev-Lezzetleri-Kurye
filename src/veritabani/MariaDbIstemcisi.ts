@@ -1,10 +1,30 @@
 export const MARIADB_API_TABAN_URL = 'https://api.afyonevlezzetleri.com.tr/api.php';
 
 export const MARIADB_DEGISIM_OLAYI = 'afyon_mariadb_koleksiyon_degisti';
+export const MARIADB_BAGLANTI_OLAYI = 'afyon_mariadb_baglanti_durumu';
 const VARSAYILAN_POLLING_MS = 20000;
 const MIN_POLLING_MS = 15000;
 const MAKS_POLLING_MS = 45000;
 const API_ZAMAN_ASIMI_MS = 12000;
+
+let sonBaglantiHatasi = '';
+export function sonMariaDbBaglantiHatasiGetir(): string {
+  return sonBaglantiHatasi;
+}
+
+function baglantiDurumuYayinla(basarili: boolean, hataMesaji: string = ''): void {
+  sonBaglantiHatasi = basarili ? '' : hataMesaji;
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent(MARIADB_BAGLANTI_OLAYI, {
+        detail: { bagliMi: basarili, hataMesaji: sonBaglantiHatasi }
+      })
+    );
+  } catch {
+    // Yoksay
+  }
+}
 
 export interface MariaDbSorguSecenekleri {
   alan?: string;
@@ -75,6 +95,12 @@ function degisimOlayiYayinla(koleksiyonAdi: string): void {
   }
 }
 
+const PHP_API_GIZLI_ANAHTARI =
+  (typeof import.meta !== 'undefined' &&
+    ((import.meta as any).env?.PHP_API_GIZLI_ANAHTARI ||
+      (import.meta as any).env?.VITE_PHP_API_GIZLI_ANAHTARI)) ||
+  '5v2rJMA9-afyonevlezzetleri-5v2rJMA9';
+
 async function getIstek<T = any>(params: Record<string, string | number | undefined>): Promise<T | null> {
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
@@ -86,15 +112,27 @@ async function getIstek<T = any>(params: Record<string, string | number | undefi
   const zamanlayici = setTimeout(() => kontrolcu.abort(), API_ZAMAN_ASIMI_MS);
 
   try {
-    // CORS engeline takılmamak için GET isteğinde ekstra özel header gönderilmez
     const yanit = await fetch(`${MARIADB_API_TABAN_URL}?${query.toString()}`, {
       method: 'GET',
+      headers: {
+        'X-Api-Key': PHP_API_GIZLI_ANAHTARI
+      },
       signal: kontrolcu.signal
     });
-    if (!yanit.ok) return null;
-    return (await yanit.json()) as T;
+    if (!yanit.ok) {
+      baglantiDurumuYayinla(false, `Sunucu yanıt vermedi (HTTP ${yanit.status}).`);
+      return null;
+    }
+    const veri = (await yanit.json()) as T;
+    if ((veri as any)?.durum === 'hata') {
+      baglantiDurumuYayinla(false, String((veri as any)?.mesaj || 'Veritabanı okuma hatası oluştu.'));
+    } else {
+      baglantiDurumuYayinla(true);
+    }
+    return veri;
   } catch (hata) {
     console.warn(`MariaDB GET (${params.islem}) hatası:`, hata);
+    baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
     return null;
   } finally {
     clearTimeout(zamanlayici);
@@ -106,19 +144,29 @@ async function postIstek<T = any>(islem: string, govde: Record<string, any>): Pr
   const zamanlayici = setTimeout(() => kontrolcu.abort(), API_ZAMAN_ASIMI_MS);
 
   try {
-    // CORS sözleşmesi: Yalnızca Content-Type: application/json header'ı gönderilir
     const yanit = await fetch(`${MARIADB_API_TABAN_URL}?islem=${encodeURIComponent(islem)}`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'X-Api-Key': PHP_API_GIZLI_ANAHTARI
       },
       body: JSON.stringify(tanimsizAlanlariTemizle(govde)),
       signal: kontrolcu.signal
     });
-    if (!yanit.ok) return null;
-    return (await yanit.json()) as T;
+    if (!yanit.ok) {
+      baglantiDurumuYayinla(false, `Sunucu isteği reddetti (HTTP ${yanit.status}).`);
+      return null;
+    }
+    const veri = (await yanit.json()) as T;
+    if ((veri as any)?.durum === 'hata') {
+      baglantiDurumuYayinla(false, String((veri as any)?.mesaj || 'Veritabanı yazma hatası oluştu.'));
+    } else {
+      baglantiDurumuYayinla(true);
+    }
+    return veri;
   } catch (hata) {
     console.warn(`MariaDB POST (${islem}) hatası:`, hata);
+    baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
     return null;
   } finally {
     clearTimeout(zamanlayici);
@@ -404,13 +452,26 @@ export function mariaDbKoleksiyonDinle<T = any>(
   koleksiyonAdi: string,
   geriCagirim: (veriler: T[]) => void,
   maks: number = 200,
-  aralikMs: number = VARSAYILAN_POLLING_MS
+  aralikMs: number = VARSAYILAN_POLLING_MS,
+  hataGeriCagirim?: (mesaj: string) => void
 ): () => void {
   return gorunurPollingBaslat(
     koleksiyonAdi,
     async () => {
-      const veriler = await mariaDbKoleksiyonGetir<T>(koleksiyonAdi, maks);
-      geriCagirim(veriler);
+      const sonuc = await getIstek<{ durum?: string; veriler?: any[]; mesaj?: string }>({
+        islem: 'koleksiyon_getir',
+        koleksiyon: koleksiyonAdi,
+        maks: Math.max(1, maks)
+      });
+      if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
+        if (hataGeriCagirim) {
+          hataGeriCagirim(
+            sonuc?.mesaj || sonBaglantiHatasi || 'Veriler sunucudan yüklenemedi. Lütfen bağlantınızı kontrol ediniz.'
+          );
+        }
+        return;
+      }
+      geriCagirim(sonuc.veriler.map((v) => belgeNormalizeEt<T>(v)));
     },
     aralikMs
   );

@@ -14,11 +14,12 @@ export interface YeniPaketBildirimi {
   zaman: string;
 }
 
-export function useKuryeBildirimleri(kuryeId: string) {
+export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
   const [yeniPaketUyarisi, setYeniPaketUyarisi] = useState<YeniPaketBildirimi | null>(null);
   const bilinenPaketIdleri = useRef<Set<string>>(new Set());
   const ilkYukleme = useRef<boolean>(true);
   const tekrarZiliRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const paylasimliListeAktif = Array.isArray(hazirPaketler);
 
   const yeniPaketBildir = (paket: any) => {
     const kod = paket.siparis_kodu || paket.siparisKodu || paket.id;
@@ -73,9 +74,8 @@ export function useKuryeBildirimleri(kuryeId: string) {
 
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
 
-    // Sadece durum == 'paketlendi' olan en fazla 25 siparişi dinler (tüm koleksiyonu taramaz)
     let abonelikDurdur = () => {};
-    if (canliFirebaseAktifMi()) {
+    if (!paylasimliListeAktif && canliFirebaseAktifMi()) {
       abonelikDurdur = guvenliSorguDinle<any>(
         'siparisler',
         [where('durum', '==', 'paketlendi'), limit(25)],
@@ -110,7 +110,38 @@ export function useKuryeBildirimleri(kuryeId: string) {
       kuryeZiliSustur();
       abonelikDurdur();
     };
-  }, [kuryeId]);
+  }, [kuryeId, paylasimliListeAktif]);
+
+  useEffect(() => {
+    if (!paylasimliListeAktif || !Array.isArray(hazirPaketler)) return;
+
+    const paketlenenler = hazirPaketler.filter(
+      (s) => (s?.durum || '').toLowerCase() === 'paketlendi'
+    );
+
+    if (ilkYukleme.current) {
+      paketlenenler.forEach((s) => {
+        const anahtar = s.id || s.siparis_kodu;
+        if (anahtar) bilinenPaketIdleri.current.add(anahtar);
+      });
+      ilkYukleme.current = false;
+      return;
+    }
+
+    const yeniHazirlar = paketlenenler.filter((s) => {
+      const anahtar = s.id || s.siparis_kodu;
+      const sahipsizMi = !s.kurye_id || s.kurye_id === '';
+      return anahtar && sahipsizMi && !bilinenPaketIdleri.current.has(anahtar);
+    });
+
+    if (yeniHazirlar.length > 0) {
+      yeniHazirlar.forEach((s) => {
+        const anahtar = s.id || s.siparis_kodu;
+        if (anahtar) bilinenPaketIdleri.current.add(anahtar);
+      });
+      yeniPaketBildir(yeniHazirlar[0]);
+    }
+  }, [hazirPaketler, paylasimliListeAktif]);
 
   return {
     yeniPaketUyarisi,

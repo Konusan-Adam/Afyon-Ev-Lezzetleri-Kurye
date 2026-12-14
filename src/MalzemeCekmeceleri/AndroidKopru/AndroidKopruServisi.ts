@@ -1,5 +1,6 @@
 export interface AfyonKuryeAndroidKopru {
   oturumAyarla?: (kuryeId: string, kuryeAdi: string, rol: string) => void;
+  gorevDurumuAyarla?: (gorevde: boolean) => void;
   oturumKapat?: () => void;
   zilAyarla?: (seciliKimlik: string, sesSeviyesi: number, ozelSesVeriUrl: string) => void;
   zilCal?: (baslik: string, detay: string, kesintisiz: boolean, sureSn: number) => void;
@@ -34,6 +35,14 @@ export function androidOrtamiMi(): boolean {
 export function androidOturumAyarla(kuryeId: string, kuryeAdi: string, rol: string = 'kurye'): void {
   try {
     kopruGetir()?.oturumAyarla?.(kuryeId, kuryeAdi, rol);
+  } catch {
+    // Tarayıcı ortamında sessiz geçiş
+  }
+}
+
+export function androidGorevDurumuAyarla(gorevde: boolean): void {
+  try {
+    kopruGetir()?.gorevDurumuAyarla?.(Boolean(gorevde));
   } catch {
     // Tarayıcı ortamında sessiz geçiş
   }

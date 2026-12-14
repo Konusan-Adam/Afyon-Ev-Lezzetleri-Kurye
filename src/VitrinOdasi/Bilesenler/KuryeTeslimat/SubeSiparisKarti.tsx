@@ -205,6 +205,8 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
               <KeyRound className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={8}
                 value={pinGirdisi}
                 onChange={(e) => setPinGirdisi(e.target.value)}
@@ -270,6 +272,8 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
                   <KeyRound className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={8}
                     value={musteriPinGirdisi}
                     onChange={(e) => setMusteriPinGirdisi(e.target.value)}

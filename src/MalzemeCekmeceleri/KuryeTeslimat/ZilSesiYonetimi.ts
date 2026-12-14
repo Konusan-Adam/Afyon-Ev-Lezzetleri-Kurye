@@ -42,6 +42,8 @@ export const HAZIR_ZIL_SESLERI: HazirZilSecenegi[] = [
 ];
 
 const DEPOLAMA_ANAHTARI = 'afyon_kurye_zil_ayari_v1';
+const SES_ACIK_ANAHTARI = 'afyon_kurye_ses_acik';
+export const SES_DURUMU_OLAYI = 'afyon_kurye_ses_durumu_degisti';
 
 const VARSAYILAN_AYAR: KuryeZilAyari = {
   seciliKimlik: 'korna_klasik',
@@ -51,6 +53,38 @@ const VARSAYILAN_AYAR: KuryeZilAyari = {
 };
 
 let aktifSesOynatici: HTMLAudioElement | null = null;
+
+export function kuryeSesAcikMi(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const kayitli = localStorage.getItem(SES_ACIK_ANAHTARI);
+    return kayitli !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function kuryeSesAcikAyarla(acik: boolean): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SES_ACIK_ANAHTARI, acik ? 'true' : 'false');
+    }
+  } catch {
+    // Depolama erişim hatası
+  }
+
+  if (!acik) {
+    webZilSustur();
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<{ acik: boolean }>(SES_DURUMU_OLAYI, { detail: { acik } })
+    );
+  }
+
+  return acik;
+}
 
 export function zilAyariniYukle(): KuryeZilAyari {
   try {

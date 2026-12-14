@@ -5,6 +5,7 @@ import {
   androidZilSustur
 } from '@/src/MalzemeCekmeceleri/AndroidKopru/AndroidKopruServisi';
 import {
+  kuryeSesAcikMi,
   webZilSesiCal,
   webZilSustur,
   zilAyariniYukle
@@ -58,34 +59,37 @@ const yedekKornaCal = (sesSeviyesi: number = 0.7) => {
 export const kuryeZiliCal = (
   baslik?: string,
   detay?: string,
-  ozelSecenek?: { kesintisiz?: boolean; sureSn?: number; zorlaNative?: boolean }
+  ozelSecenek?: { kesintisiz?: boolean; sureSn?: number; zorlaNative?: boolean; sesTestiMi?: boolean }
 ) => {
   const bildirimBaslik = baslik || 'Yeni Paket Dağıtıma Hazır!';
   const bildirimDetay = detay || 'Mutfakta veya şubede paketlenen yeni sipariş kurye bekliyor.';
   const androidIcinde = androidOrtamiMi();
   const onPlanda = typeof document === 'undefined' ? true : document.visibilityState === 'visible';
   const ayar = zilAyariniYukle();
+  const sesEtkin = kuryeSesAcikMi() || Boolean(ozelSecenek?.sesTestiMi);
 
   // Çift ses çakışmasını önle:
   // Uygulama arka planda/ekran kapalıyken yalnızca Native Android alarm motoru (USAGE_ALARM) çalar;
   // ön plandayken yalnızca WebView seçili zil sesi çalar.
-  if (androidIcinde && (!onPlanda || ozelSecenek?.zorlaNative)) {
-    androidZilCal(
-      bildirimBaslik,
-      bildirimDetay,
-      ozelSecenek?.kesintisiz ?? true,
-      ozelSecenek?.sureSn ?? 20
-    );
-  } else {
-    const calindi = webZilSesiCal(ayar);
-    if (!calindi) {
-      yedekKornaCal(ayar.sesSeviyesi);
-    }
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      try {
-        navigator.vibrate([300, 120, 300]);
-      } catch {
-        // Yoksay
+  if (sesEtkin) {
+    if (androidIcinde && (!onPlanda || ozelSecenek?.zorlaNative)) {
+      androidZilCal(
+        bildirimBaslik,
+        bildirimDetay,
+        ozelSecenek?.kesintisiz ?? true,
+        ozelSecenek?.sureSn ?? 20
+      );
+    } else {
+      const calindi = webZilSesiCal(ayar);
+      if (!calindi) {
+        yedekKornaCal(ayar.sesSeviyesi);
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate([300, 120, 300]);
+        } catch {
+          // Yoksay
+        }
       }
     }
   }
@@ -101,7 +105,7 @@ export const kuryeZiliCal = (
       badge: '/favicon.png',
       tag: 'afyon-kurye-paket',
       renotify: true,
-      silent: false
+      silent: !sesEtkin
     };
 
     if ('serviceWorker' in navigator) {

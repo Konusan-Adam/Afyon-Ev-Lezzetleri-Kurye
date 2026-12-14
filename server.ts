@@ -55,6 +55,14 @@ async function startServer() {
   app.get('/afyon-kurye.apk', apkDosyasiGonder);
   app.get('/api/apk/indir', apkDosyasiGonder);
 
+  // Tanımsız /api/* isteklerini SPA index.html yerine JSON 404 ile karşıla
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      basarili: false,
+      hata: 'İstenen API uç noktası bulunamadı.'
+    });
+  });
+
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static('dist'));
     app.get('*', (_req, res) => {
@@ -68,9 +76,37 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
+  // Genel sunucu hata yakalayıcısı (JSON bozukluğu ve beklenmeyen 500 hataları)
+  app.use(
+    (
+      hata: unknown,
+      req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      if (hata instanceof SyntaxError && 'body' in hata) {
+        res.status(400).json({
+          basarili: false,
+          hata: 'Geçersiz JSON istek gövdesi.'
+        });
+        return;
+      }
+
+      console.error('[Sunucu Hatası]:', req.method, req.originalUrl, hata);
+      if (res.headersSent) return;
+      res.status(500).json({
+        basarili: false,
+        hata: 'Sunucu içi beklenmeyen bir hata oluştu.'
+      });
+    }
+  );
+
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+startServer().catch((hata) => {
+  console.error('[Sunucu Başlatma Hatası]:', hata);
+  process.exit(1);
+});

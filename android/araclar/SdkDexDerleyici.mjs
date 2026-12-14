@@ -40,6 +40,11 @@ export function sdkIleDexDerle({ sdkKok, javaKokDizini, geciciDizin }) {
     return null;
   }
 
+  const lambdaStubJar = path.join(path.dirname(d8Araci), 'core-lambda-stubs.jar');
+  const bootClasspath = fs.existsSync(lambdaStubJar)
+    ? `${androidJar}${path.delimiter}${lambdaStubJar}`
+    : androidJar;
+
   const sinifDizini = path.join(geciciDizin, 'siniflar');
   const dexDizini = path.join(geciciDizin, 'dex');
   fs.rmSync(geciciDizin, { recursive: true, force: true });
@@ -51,14 +56,14 @@ export function sdkIleDexDerle({ sdkKok, javaKokDizini, geciciDizin }) {
       'javac',
       [
         '-source',
-        '11',
+        '8',
         '-target',
-        '11',
+        '8',
         '-Xlint:-options',
         '-encoding',
         'UTF-8',
         '-bootclasspath',
-        androidJar,
+        bootClasspath,
         '-d',
         sinifDizini,
         ...javaDosyalari

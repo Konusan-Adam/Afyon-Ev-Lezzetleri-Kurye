@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     public static final String ANAHTAR_KURYE_ID = "kurye_id";
     public static final String ANAHTAR_KURYE_ADI = "kurye_adi";
     public static final String ANAHTAR_ROL = "kullanici_rol";
+    public static final String ANAHTAR_GOREVDE = "kurye_gorevde";
     public static final String ANAHTAR_ZIL_KIMLIK = "zil_kimlik";
     public static final String ANAHTAR_ZIL_SES_SEVIYESI = "zil_ses_seviyesi";
     public static final String OZEL_ZIL_DOSYASI = "ozel_zil_sesi.audio";
@@ -113,8 +114,15 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView gorunum, WebResourceRequest istek) {
                 Uri uri = istek.getUrl();
+                if (uri == null) return false;
                 String semasi = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
                 if ("tel".equals(semasi) || "mailto".equals(semasi) || "geo".equals(semasi)) {
+                    Intent disIntent = new Intent(Intent.ACTION_VIEW, uri);
+                    startActivity(disIntent);
+                    return true;
+                }
+                if (("http".equals(semasi) || "https".equals(semasi))
+                    && !UYGULAMA_YEREL_KONAK.equalsIgnoreCase(uri.getHost())) {
                     Intent disIntent = new Intent(Intent.ACTION_VIEW, uri);
                     startActivity(disIntent);
                     return true;
@@ -129,19 +137,33 @@ public class MainActivity extends Activity {
                 String kaynak,
                 GeolocationPermissions.Callback geriBildirim
             ) {
-                geriBildirim.invoke(kaynak, true, false);
+                boolean guvenliKaynak = kaynak != null
+                    && ("https://" + UYGULAMA_YEREL_KONAK).equalsIgnoreCase(kaynak.replaceAll("/$", ""));
+                geriBildirim.invoke(kaynak, guvenliKaynak, false);
             }
 
             @Override
             public void onPermissionRequest(final PermissionRequest istek) {
-                runOnUiThread(() -> istek.grant(istek.getResources()));
+                runOnUiThread(() -> {
+                    Uri kaynak = istek.getOrigin();
+                    if (kaynak != null && UYGULAMA_YEREL_KONAK.equalsIgnoreCase(kaynak.getHost())) {
+                        istek.grant(istek.getResources());
+                    } else {
+                        istek.deny();
+                    }
+                });
             }
         });
 
         setContentView(webGorunumu);
 
         gerekliIzinleriIste();
-        dinleyiciServisiBaslat();
+        SharedPreferences baslangicTercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
+        String kayitliKuryeId = baslangicTercihler.getString(ANAHTAR_KURYE_ID, "");
+        boolean kayitliGorevde = baslangicTercihler.getBoolean(ANAHTAR_GOREVDE, true);
+        if (kayitliKuryeId != null && !kayitliKuryeId.trim().isEmpty() && kayitliGorevde) {
+            dinleyiciServisiBaslat();
+        }
         webGorunumu.loadUrl(BASLANGIC_ADRESI);
     }
 
@@ -221,12 +243,40 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void oturumAyarla(String kuryeId, String kuryeAdi, String rol) {
+            String temizId = kuryeId != null ? kuryeId.trim() : "";
             SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
             tercihler.edit()
-                .putString(ANAHTAR_KURYE_ID, kuryeId != null ? kuryeId : "")
+                .putString(ANAHTAR_KURYE_ID, temizId)
                 .putString(ANAHTAR_KURYE_ADI, kuryeAdi != null ? kuryeAdi : "Kurye")
                 .putString(ANAHTAR_ROL, rol != null ? rol : "kurye")
                 .apply();
+
+            if (temizId.isEmpty() || !tercihler.getBoolean(ANAHTAR_GOREVDE, true)) {
+                aktivite.stopService(new Intent(aktivite, DinleyiciServisi.class));
+                return;
+            }
+
+            Intent servisIntent = new Intent(aktivite, DinleyiciServisi.class);
+            servisIntent.setAction(DinleyiciServisi.EYLEM_OTURUM_GUNCELLENDI);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                aktivite.startForegroundService(servisIntent);
+            } else {
+                aktivite.startService(servisIntent);
+            }
+        }
+
+        @JavascriptInterface
+        public void gorevDurumuAyarla(boolean gorevde) {
+            SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
+            tercihler.edit()
+                .putBoolean(ANAHTAR_GOREVDE, gorevde)
+                .apply();
+
+            String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
+            if (!gorevde || kuryeId == null || kuryeId.trim().isEmpty()) {
+                aktivite.stopService(new Intent(aktivite, DinleyiciServisi.class));
+                return;
+            }
 
             Intent servisIntent = new Intent(aktivite, DinleyiciServisi.class);
             servisIntent.setAction(DinleyiciServisi.EYLEM_OTURUM_GUNCELLENDI);
@@ -244,6 +294,7 @@ public class MainActivity extends Activity {
                 .remove(ANAHTAR_KURYE_ID)
                 .remove(ANAHTAR_KURYE_ADI)
                 .remove(ANAHTAR_ROL)
+                .remove(ANAHTAR_GOREVDE)
                 .apply();
 
             Intent servisIntent = new Intent(aktivite, DinleyiciServisi.class);

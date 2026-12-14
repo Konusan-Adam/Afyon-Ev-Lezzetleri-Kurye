@@ -4,6 +4,7 @@ import {
   kuryeGirisYap,
   kuryeHesabiAktifMi,
   kuryeKayitOl,
+  kuryeOturumunuSunucudanDogrula,
   type KuryeKayitBilgisi,
   type KuryeKimlikSonucu
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
@@ -62,6 +63,26 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
       localStorage.removeItem(OTURUM_ANAHTARI);
     }
   }, [aktifKullanici]);
+
+  // Açılışta localStorage'dan gelen oturumu MariaDB üzerinden sessizce doğrula (askı/onay iptalini yakalar)
+  useEffect(() => {
+    const id = aktifKullanici?.kimlik || aktifKullanici?.id;
+    if (!id) return;
+    let aktif = true;
+    kuryeOturumunuSunucudanDogrula(id).then((sonuc) => {
+      if (!aktif) return;
+      if (sonuc.durum === 'gecersiz') {
+        setAktifKullanici(null);
+      } else if (sonuc.durum === 'gecerli' && sonuc.kullanici) {
+        setAktifKullanici(sonuc.kullanici);
+      }
+    });
+    return () => {
+      aktif = false;
+    };
+    // Yalnızca uygulama açılışındaki başlangıç oturumunu doğrula
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const panelDegistir = (panel: PanelTipi) => {
     setGoruntulenenPanel(panel);

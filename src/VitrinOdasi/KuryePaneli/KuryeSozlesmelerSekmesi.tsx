@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -81,14 +81,20 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
 
   const [loglar, setLoglar] = useState<HukukiOnayLogu[]>([]);
   const [yukleniyor, setYukleniyor] = useState(true);
+  const [hataMesaji, setHataMesaji] = useState('');
   const [damgalananTur, setDamgalananTur] = useState<string | null>(null);
   const [okunanSozlesmeTuru, setOkunanSozlesmeTuru] = useState<string | null>(null);
+  const [sozlesmeSonunaGelindi, setSozlesmeSonunaGelindi] = useState(false);
+  const sozlesmeKaydirmaRef = useRef<HTMLDivElement | null>(null);
 
   const loglariYenile = useCallback(async () => {
     setYukleniyor(true);
+    setHataMesaji('');
     try {
       const kayitlar = await kuryeOnayLoglariniGetir(kuryeId, kuryeTelefon);
       setLoglar(kayitlar);
+    } catch {
+      setHataMesaji('Onay geçmişi sunucudan alınamadı. Lütfen internet bağlantınızı kontrol ediniz.');
     } finally {
       setYukleniyor(false);
     }
@@ -97,6 +103,32 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
   useEffect(() => {
     loglariYenile();
   }, [loglariYenile]);
+
+  useEffect(() => {
+    if (!okunanSozlesmeTuru) {
+      setSozlesmeSonunaGelindi(false);
+      return;
+    }
+    setSozlesmeSonunaGelindi(false);
+    const zamanlayici = window.setTimeout(() => {
+      const el = sozlesmeKaydirmaRef.current;
+      if (el) {
+        if (el.scrollHeight <= el.clientHeight + 25) {
+          setSozlesmeSonunaGelindi(true);
+        } else {
+          el.scrollTop = 0;
+        }
+      }
+    }, 120);
+    return () => window.clearTimeout(zamanlayici);
+  }, [okunanSozlesmeTuru]);
+
+  const handleSozlesmeKaydirma = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 30) {
+      setSozlesmeSonunaGelindi(true);
+    }
+  };
 
   const onayHaritasi = useMemo(() => {
     const harita = new Map<string, HukukiOnayLogu>();
@@ -116,29 +148,35 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
     [dinamikSozlesmeler, onayHaritasi]
   );
 
-  const sozlesmeleriDamgala = async (hedefler: HukukiSozlesme[]) => {
-    if (hedefler.length === 0) return;
-    setDamgalananTur(hedefler.length === 1 ? hedefler[0].tur : '__hepsi__');
+  const sozlesmeOkuyupDamgala = async (sozlesme: HukukiSozlesme) => {
+    if (!sozlesmeSonunaGelindi) return;
+    setDamgalananTur(sozlesme.tur);
+    setHataMesaji('');
     try {
       await kuryeKayitSozlesmeleriniDamgala({
         kullaniciKimlik: kuryeId,
         kullaniciTelefon: kuryeTelefon,
         kullaniciAdSoyad: kuryeAdi,
-        sozlesmeler: hedefler,
+        sozlesmeler: [sozlesme],
         ekDetay: {
-          onayKanali: 'kurye_sozlesmelerim_sekmesi'
+          onayKanali: 'kurye_sozlesmelerim_sekmesi',
+          metinSonunaKadarOkundu: true
         }
       });
       await loglariYenile();
+      setOkunanSozlesmeTuru(null);
       if (onBilgiMesaji) {
-        onBilgiMesaji('Sözleşme onayı RFC 3161 + SHA-256 zaman damgası ile mühürlendi.');
+        onBilgiMesaji('Sözleşme okundu ve RFC 3161 + SHA-256 zaman damgası ile mühürlendi.');
       }
+    } catch {
+      setHataMesaji('Sözleşme zaman damgası kaydedilirken bağlantı hatası oluştu.');
     } finally {
       setDamgalananTur(null);
     }
   };
 
   const okunanSozlesme = okunanSozlesmeTuru ? sozlesmeHaritasi[okunanSozlesmeTuru] : null;
+  const okunanSozlesmeOnayliMi = okunanSozlesme ? onayHaritasi.has(okunanSozlesme.tur) : false;
 
   return (
     <div className="space-y-5 font-sans">
@@ -170,22 +208,28 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
           </button>
         </div>
 
+        {hataMesaji && (
+          <div className="p-3 rounded-2xl bg-rose-950/75 border border-rose-500/50 text-rose-200 text-xs flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{hataMesaji}</span>
+          </div>
+        )}
+
         {eksikSozlesmeler.length > 0 && (
           <div className="p-3.5 rounded-2xl bg-amber-950/55 border border-amber-500/45 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2 text-xs text-amber-200">
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <span>
-                Hesabınızda henüz zaman damgalanmamış{' '}
+                Hesabınızda henüz okunup zaman damgalanmamış{' '}
                 <strong>{eksikSozlesmeler.length}</strong> aktif zorunlu kurye sözleşmesi bulunuyor.
               </span>
             </div>
             <button
               type="button"
-              disabled={damgalananTur !== null}
-              onClick={() => sozlesmeleriDamgala(eksikSozlesmeler)}
-              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] font-black text-xs shrink-0 cursor-pointer disabled:opacity-50"
+              onClick={() => setOkunanSozlesmeTuru(eksikSozlesmeler[0].tur)}
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] font-black text-xs shrink-0 cursor-pointer"
             >
-              {damgalananTur === '__hepsi__' ? 'Damgalanıyor...' : 'Tüm Eksikleri Tek Tuşla Damgala'}
+              Sıradaki Sözleşmeyi Oku &amp; Onayla
             </button>
           </div>
         )}
@@ -290,16 +334,11 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
                   ) : (
                     <button
                       type="button"
-                      disabled={damgalananTur !== null}
-                      onClick={() => sozlesmeleriDamgala([sozlesme])}
-                      className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      onClick={() => setOkunanSozlesmeTuru(sozlesme.tur)}
+                      className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] text-xs font-black flex items-center gap-1.5 cursor-pointer"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>
-                        {damgalananTur === sozlesme.tur
-                          ? 'Damgalanıyor...'
-                          : 'Tek Tuşla Onayla & Damgala'}
-                      </span>
+                      <span>Oku ve Onayla</span>
                     </button>
                   )}
                 </div>
@@ -393,14 +432,14 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
         )}
       </div>
 
-      {/* Sözleşme Metni Okuma Modalı */}
+      {/* Sözleşme Metni Okuma ve Kaydırarak Onaylama Modalı */}
       {okunanSozlesme && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="w-full max-w-xl bg-[#180A1F] border-2 border-[#4B1D55] rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]">
+          <div className="w-full max-w-xl bg-[#180A1F] border-2 border-[#4B1D55] rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85dvh]">
             <div className="px-5 py-4 bg-[#260B2E] border-b border-purple-800/60 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <FileText className="w-4 h-4 text-amber-400 shrink-0" />
-                <h3 className="font-bold text-sm text-white truncate">{okunanSozlesme.baslik}</h3>
+                <h3 className="font-sans font-bold text-sm text-white truncate">{okunanSozlesme.baslik}</h3>
               </div>
               <button
                 type="button"
@@ -410,19 +449,62 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto">
+            <div
+              ref={sozlesmeKaydirmaRef}
+              onScroll={handleSozlesmeKaydirma}
+              className="p-5 overflow-y-auto flex-1 select-text"
+            >
+              <div className="text-[11px] text-purple-300 font-mono mb-2">
+                Sürüm: v{okunanSozlesme.versiyon} • Güncelleme: {okunanSozlesme.guncellenmeTarihi}
+              </div>
               <pre className="whitespace-pre-wrap font-sans text-xs text-purple-100 leading-relaxed bg-[#110415] p-4 rounded-2xl border border-[#3E1646]">
                 {okunanSozlesme.icerik}
               </pre>
             </div>
-            <div className="px-5 py-3 bg-[#120616] border-t border-[#3E1646] flex justify-end">
-              <button
-                type="button"
-                onClick={() => setOkunanSozlesmeTuru(null)}
-                className="py-2 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] text-xs font-black cursor-pointer"
-              >
-                Kapat
-              </button>
+            <div className="px-5 py-3.5 bg-[#120616] border-t border-[#3E1646] flex flex-wrap items-center justify-between gap-3">
+              {!okunanSozlesmeOnayliMi ? (
+                <div className="text-[11px] font-semibold">
+                  {!sozlesmeSonunaGelindi ? (
+                    <span className="text-amber-400 flex items-center gap-1.5 animate-pulse">
+                      <span>↓</span> Onaylamak için metni sonuna kadar kaydırınız
+                    </span>
+                  ) : (
+                    <span className="text-emerald-400 flex items-center gap-1.5">
+                      <span>✓</span> Metin sonuna kadar incelendi
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[11px] font-semibold text-emerald-400">
+                  ✓ Bu sözleşme daha önce onaylanıp mühürlenmiştir
+                </span>
+              )}
+
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setOkunanSozlesmeTuru(null)}
+                  className="py-2 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-purple-100 cursor-pointer"
+                >
+                  Kapat
+                </button>
+                {!okunanSozlesmeOnayliMi && (
+                  <button
+                    type="button"
+                    disabled={!sozlesmeSonunaGelindi || damgalananTur !== null}
+                    onClick={() => sozlesmeOkuyupDamgala(okunanSozlesme)}
+                    className={`py-2 px-4 rounded-xl text-xs font-black transition-all ${
+                      sozlesmeSonunaGelindi && damgalananTur === null
+                        ? 'bg-amber-500 hover:bg-amber-400 text-[#180A1F] shadow-lg shadow-amber-500/20 cursor-pointer'
+                        : 'bg-amber-500/30 text-[#180A1F]/50 cursor-not-allowed opacity-50'
+                    }`}
+                  >
+                    {damgalananTur === okunanSozlesme.tur
+                      ? 'Damgalanıyor...'
+                      : 'Okudum, Onayla ve Damgala'}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

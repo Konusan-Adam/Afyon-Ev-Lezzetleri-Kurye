@@ -162,7 +162,8 @@ export function sozlesmeleriCanliDinle(
         geriCagirim(sozlesmeleriSirala(liste));
       },
       100,
-      30000
+      30000,
+      hataGeriCagirim
     );
   } catch (hata) {
     bellektekiSozlesmeler = {};

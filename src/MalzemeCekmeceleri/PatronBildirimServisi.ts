@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { 
-  belgeKaydet, 
-  belgeSil, 
-  koleksiyonGetir, 
-  koleksiyonuCanliDinle 
+import {
+  belgeKaydet,
+  belgeSil,
+  koleksiyonuCanliDinle
 } from '@/src/veritabani/FirebaseKoleksiyonServisi';
 
 export type PatronBildirimTuru = 
@@ -246,29 +245,14 @@ export function usePatronBildirimleri() {
   useEffect(() => {
     let aktif = true;
 
-    // 1. Canlı Firebase dinle
+    // 1. Canlı Firebase dinle (onSnapshot ilk veriyi de getirir, en fazla 50 kayıt)
     let abonelikDurdur = () => {};
     if (canliFirebaseAktifMi()) {
-      koleksiyonGetir<PatronBildirimi>('patron_bildirimleri').then((fbListe) => {
-        if (!aktif) return;
-        if (fbListe && Array.isArray(fbListe) && fbListe.length > 0) {
-          fbListe.sort((a, b) => (b.id > a.id ? 1 : -1));
-          setBildirimler(fbListe);
-          fbListe.forEach(b => bilinenIdlerRef.current.add(b.id));
-          ilkYuklemeBittiRef.current = true;
-          try {
-            localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(fbListe));
-          } catch {}
-        } else {
-          ilkYuklemeBittiRef.current = true;
-        }
-      });
-
       abonelikDurdur = koleksiyonuCanliDinle<PatronBildirimi>('patron_bildirimleri', (fbBildirimler) => {
         if (!aktif) return;
         if (fbBildirimler && Array.isArray(fbBildirimler)) {
           fbBildirimler.sort((a, b) => (b.id > a.id ? 1 : -1));
-          
+
           // İlk yükleme sonrası gelen GERÇEK YENİ bildirim varsa zil çal ve masaüstüne bildir
           if (ilkYuklemeBittiRef.current) {
             const yeniOlanlar = fbBildirimler.filter(b => !bilinenIdlerRef.current.has(b.id) && !b.okundu_mu);
@@ -282,12 +266,15 @@ export function usePatronBildirimleri() {
           }
 
           fbBildirimler.forEach(b => bilinenIdlerRef.current.add(b.id));
+          ilkYuklemeBittiRef.current = true;
           setBildirimler(fbBildirimler);
           try {
             localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(fbBildirimler));
           } catch {}
+        } else {
+          ilkYuklemeBittiRef.current = true;
         }
-      });
+      }, 50);
     } else {
       ilkYuklemeBittiRef.current = true;
     }

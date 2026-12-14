@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
-import { mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
+import { mariaDbSorguDinle, mariaDbSorgula } from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeZiliCal } from './KuryeZilServisi';
 import {
   SubeSiparisi,
   subeSiparisiKabulEt,
   subeSiparisiTeslimAl,
-  subeSiparisiTeslimEt,
-  subeSiparisStokIadeEtTransaction
+  subeSiparisiTeslimEt
 } from './SubeSiparisServisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
@@ -22,7 +21,14 @@ function yetkiHatasiMi(hata: unknown): boolean {
     (hata as any)?.code === 'permission-denied'
   );
 }
-
+function yetkiHatasiniGunlugle(hata: unknown, yol: string): void {
+  if (!yetkiHatasiMi(hata)) return;
+  try {
+    firestoreHatasiniYonet(hata, IslemTipi.LIST, yol);
+  } catch {
+    // Loglandı, snapshot dinleyicisi çökertilmez
+  }
+}
 export const useKuryeSubeSiparisleri = (
   kuryeId: string,
   kuryeAdi: string,
@@ -30,7 +36,6 @@ export const useKuryeSubeSiparisleri = (
 ) => {
   const [havuzSiparisleri, setHavuzSiparisleri] = useState<SubeSiparisi[]>([]);
   const [benimAktifSiparislerim, setBenimAktifSiparislerim] = useState<SubeSiparisi[]>([]);
-  const [subeTeslimEdilenlerHam, setSubeTeslimEdilenlerHam] = useState<SubeSiparisi[]>([]);
   const [tamamlananArsivSube, setTamamlananArsivSube] = useState<SubeSiparisi[]>(() =>
     yerelTamamlananSiparisleriGetir().filter(
       (s) =>
@@ -42,9 +47,8 @@ export const useKuryeSubeSiparisleri = (
 
   const bilinenHavuzIdleriRef = useRef<Set<string>>(new Set());
   const ilkHavuzYuklendiRef = useRef<boolean>(false);
-  const iadeIslemindekiIdlerRef = useRef<Set<string>>(new Set());
 
-  // Tamamlanan şube siparişleri MariaDB üzerinden dinlenir
+  // Tamamlanan şube siparişleri MariaDB üzerinden dinlenir (Firestore teslim_edildi dinleyicisi açılmaz)
   useEffect(() => {
     if (!kuryeId) {
       setTamamlananArsivSube([]);
@@ -60,22 +64,43 @@ export const useKuryeSubeSiparisleri = (
           String(s?.durum || '').toLowerCase() !== 'iptal_edildi'
       ) as SubeSiparisi[];
 
-    return mariaDbSorguDinle<any>(
+    const yerelVeSunucudanYenile = async () => {
+      const yerel = tamamlananSubeFiltrele(yerelTamamlananSiparisleriGetir());
+      if (yerel.length > 0) {
+        setTamamlananArsivSube(yerel);
+      }
+      const sunucu = await mariaDbSorgula<any>('tamamlanan_siparisler', {
+        alan: 'kurye_id',
+        deger: kuryeId,
+        maks: 50
+      });
+      if (sunucu.length > 0) {
+        setTamamlananArsivSube(tamamlananSubeFiltrele(sunucu));
+      }
+    };
+
+    const abonelikDurdur = mariaDbSorguDinle<any>(
       'tamamlanan_siparisler',
       { alan: 'kurye_id', deger: kuryeId, maks: 50 },
       (liste) => {
         setTamamlananArsivSube(tamamlananSubeFiltrele(liste));
       },
-      20000
+      30000
     );
+
+    window.addEventListener('afyon_hakedis_guncellendi', yerelVeSunucudanYenile);
+
+    return () => {
+      abonelikDurdur();
+      window.removeEventListener('afyon_hakedis_guncellendi', yerelVeSunucudanYenile);
+    };
   }, [kuryeId]);
 
-  // Canlı şube siparişleri Firestore'da dinlenir
+  // Canlı aktif şube siparişleri Firestore'da dinlenir
   useEffect(() => {
     if (!canliFirebaseAktifMi()) {
       setHavuzSiparisleri([]);
       setBenimAktifSiparislerim([]);
-      setSubeTeslimEdilenlerHam([]);
       setYukleniyor(false);
       return;
     }
@@ -117,23 +142,20 @@ export const useKuryeSubeSiparisleri = (
       },
       (hata) => {
         setYukleniyor(false);
-        if (yetkiHatasiMi(hata)) {
-          firestoreHatasiniYonet(hata, IslemTipi.LIST, 'sube_siparisleri');
-        }
+        yetkiHatasiniGunlugle(hata, 'sube_siparisleri');
         console.warn('Şube sipariş havuzu dinleme hatası:', hata);
       }
     );
 
-    // 2. Kuryenin aktif ve yeni teslim edilen şube görevleri
+    // 2. Kuryenin yoldaki aktif şube görevleri (teslime_hazir zaten havuzSorgusu ile gelir)
     let aktifGorevAboneligi = () => {};
-    let teslimEdilenAboneligi = () => {};
 
     if (kuryeId) {
       const aktifGorevSorgusu = query(
         subeSiparisKoleksiyonu,
         where('kurye_id', '==', kuryeId),
-        where('durum', 'in', ['teslime_hazir', 'yolda']),
-        limit(30)
+        where('durum', '==', 'yolda'),
+        limit(20)
       );
 
       aktifGorevAboneligi = onSnapshot(
@@ -146,89 +168,28 @@ export const useKuryeSubeSiparisleri = (
           setBenimAktifSiparislerim(liste);
         },
         (hata) => {
-          if (yetkiHatasiMi(hata)) {
-            firestoreHatasiniYonet(hata, IslemTipi.LIST, 'sube_siparisleri');
-          }
+          yetkiHatasiniGunlugle(hata, 'sube_siparisleri');
           console.warn('Aktif şube görevleri dinleme hatası:', hata);
-        }
-      );
-
-      const teslimEdilenSorgusu = query(
-        subeSiparisKoleksiyonu,
-        where('kurye_id', '==', kuryeId),
-        where('durum', '==', 'teslim_edildi'),
-        limit(40)
-      );
-
-      teslimEdilenAboneligi = onSnapshot(
-        teslimEdilenSorgusu,
-        (snap) => {
-          const liste = snap.docs.map((d) => ({
-            id: d.id,
-            ...d.data()
-          })) as SubeSiparisi[];
-          setSubeTeslimEdilenlerHam(liste);
-        },
-        (hata) => {
-          if (yetkiHatasiMi(hata)) {
-            firestoreHatasiniYonet(hata, IslemTipi.LIST, 'sube_siparisleri');
-          }
-          console.warn('Teslim edilen şube siparişleri dinleme hatası:', hata);
         }
       );
     }
 
-    // 3. İptal & MariaDB Stok İadesi Senkronizasyonu
-    const iptalSorgusu = query(
-      subeSiparisKoleksiyonu,
-      where('durum', 'in', ['iptal', 'iptal_edildi']),
-      limit(20)
-    );
-    const iptalAboneligi = onSnapshot(
-      iptalSorgusu,
-      (snap) => {
-        for (const belge of snap.docs) {
-          const veri = belge.data() as SubeSiparisi;
-          if (veri.stok_iade_edildi_mi === true) continue;
-          if (iadeIslemindekiIdlerRef.current.has(belge.id)) continue;
-
-          iadeIslemindekiIdlerRef.current.add(belge.id);
-          subeSiparisStokIadeEtTransaction(belge.id).finally(() => {
-            iadeIslemindekiIdlerRef.current.delete(belge.id);
-          });
-        }
-      },
-      (hata) => {
-        if (yetkiHatasiMi(hata)) {
-          firestoreHatasiniYonet(hata, IslemTipi.LIST, 'sube_siparisleri');
-        }
-        console.warn('İptal edilen şube siparişleri dinleme hatası:', hata);
-      }
-    );
-
     return () => {
       havuzAboneligi();
       aktifGorevAboneligi();
-      teslimEdilenAboneligi();
-      iptalAboneligi();
     };
   }, [kuryeId]);
 
   const teslimEdilenSubeSiparisleri = useMemo(() => {
     const harita = new Map<string, SubeSiparisi>();
-    for (const s of subeTeslimEdilenlerHam) {
-      const anahtar = s.siparis_kodu || s.id;
-      if (anahtar) harita.set(anahtar, s);
-    }
     for (const s of tamamlananArsivSube) {
       const anahtar = s.siparis_kodu || s.id;
       if (anahtar) {
-        const onceki = harita.get(anahtar) || {};
-        harita.set(anahtar, { ...onceki, ...s, durum: 'teslim_edildi' });
+        harita.set(anahtar, { ...s, durum: 'teslim_edildi' });
       }
     }
     return Array.from(harita.values());
-  }, [subeTeslimEdilenlerHam, tamamlananArsivSube]);
+  }, [tamamlananArsivSube]);
 
   const aktifSubeSiparisleri = useMemo(() => {
     const harita = new Map<string, SubeSiparisi>();

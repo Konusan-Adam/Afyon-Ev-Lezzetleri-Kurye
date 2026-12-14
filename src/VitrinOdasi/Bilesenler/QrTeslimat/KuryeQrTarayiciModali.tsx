@@ -83,7 +83,7 @@ export const KuryeQrTarayiciModali: React.FC<KuryeQrTarayiciModaliProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 font-sans">
-      <div className="w-full max-w-md bg-[#16061B] border-2 border-purple-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#16061B] border-2 border-purple-800 rounded-3xl shadow-2xl flex flex-col">
         {/* Başlık */}
         <div className="px-5 py-4 bg-[#260B2E] border-b border-purple-800/60 flex items-center justify-between text-white">
           <div className="flex items-center gap-2.5">
@@ -181,6 +181,8 @@ export const KuryeQrTarayiciModali: React.FC<KuryeQrTarayiciModaliProps> = ({
             <form onSubmit={handleManuelGonder} className="flex gap-2">
               <input
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 value={manuelPin}
                 onChange={(e) => setManuelPin(e.target.value)}
