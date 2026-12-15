@@ -5,8 +5,7 @@ import {
   OrtakSepetElemani,
   Yemek,
 } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import {
   yeniOrtakSepetOlustur,
   kodaGoreOrtakSepeteKatil,
@@ -54,17 +53,22 @@ export const OrtakSepetSaglayici: React.FC<{ children: React.ReactNode }> = ({ c
 
     detaylariYenile(aktifOrtakSepet.kimlik);
 
-    let dinleme1 = () => {};
-    let dinleme2 = () => {};
-
-    if (canliFirebaseAktifMi()) {
-      dinleme1 = koleksiyonuCanliDinle('ortak_sepet_elemanlari', () => {
+    const dinleme1 = mariaDbSorguDinle(
+      'ortak_sepet_elemanlari',
+      { alan: 'ortak_sepet_kimligi', deger: aktifOrtakSepet.kimlik, maks: 100 },
+      () => {
         detaylariYenile(aktifOrtakSepet.kimlik);
-      });
-      dinleme2 = koleksiyonuCanliDinle('ortak_sepet_katilimcilari', () => {
+      },
+      CANLI_POLLING_MS
+    );
+    const dinleme2 = mariaDbSorguDinle(
+      'ortak_sepet_katilimcilari',
+      { alan: 'ortak_sepet_kimligi', deger: aktifOrtakSepet.kimlik, maks: 100 },
+      () => {
         detaylariYenile(aktifOrtakSepet.kimlik);
-      });
-    }
+      },
+      CANLI_POLLING_MS
+    );
 
     return () => {
       dinleme1();

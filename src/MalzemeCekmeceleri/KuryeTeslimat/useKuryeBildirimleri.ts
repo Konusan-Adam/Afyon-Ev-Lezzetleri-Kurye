@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { limit, where } from 'firebase/firestore';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
+import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeZiliCal, kuryeZiliSustur } from './KuryeZilServisi';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
-import { guvenliSorguDinle } from './GuvenliFirestoreYardimcisi';
 
 export interface YeniPaketBildirimi {
   id: string;
@@ -75,10 +73,10 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
 
     let abonelikDurdur = () => {};
-    if (!paylasimliListeAktif && canliFirebaseAktifMi()) {
-      abonelikDurdur = guvenliSorguDinle<any>(
+    if (!paylasimliListeAktif) {
+      abonelikDurdur = mariaDbSorguDinle<any>(
         'siparisler',
-        [where('durum', '==', 'paketlendi'), limit(25)],
+        { alan: 'durum', deger: 'paketlendi', maks: 25 },
         (liste) => {
           if (!Array.isArray(liste)) return;
 
@@ -99,7 +97,8 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
             yeniHazirlar.forEach((s) => bilinenPaketIdleri.current.add(s.id));
             yeniPaketBildir(yeniHazirlar[0]);
           }
-        }
+        },
+        CANLI_POLLING_MS
       );
     }
 

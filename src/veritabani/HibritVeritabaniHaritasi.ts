@@ -1,21 +1,13 @@
 /**
- * Hibrit Mimari Koleksiyon Dağılımı:
- * Yalnızca aşağıdaki anlık/canlı koleksiyonlar Firebase Firestore'da kalır.
- * Bunların dışındaki TÜM koleksiyonlar MariaDB (PHP API) üzerinden okunup yazılır.
+ * %100 MariaDB (PHP API) Mimarisi:
+ * Hibrit mod kapatılmıştır; siparişler, şube siparişleri, kurye konumları,
+ * sepetler, bildirimler ve canlı trafik dahil TÜM koleksiyonlar MariaDB üzerinden çalışır.
  */
-export const FIRESTORE_CANLI_KOLEKSIYONLAR: ReadonlySet<string> = new Set<string>([
-  'siparisler',
-  'sube_siparisleri',
-  'kacirilan_siparisler',
-  'kurye_konumlari',
-  'ortak_sepetler',
-  'ortak_sepet_elemanlari',
-  'ortak_sepet_katilimcilari',
-  'sepet_elemanlari',
-  'patron_bildirimleri',
-  'canli_trafik'
-]);
+export const HIBRIT_MOD_AKTIF = false;
 
-export function firestoreKoleksiyonuMu(koleksiyonAdi: string): boolean {
-  return FIRESTORE_CANLI_KOLEKSIYONLAR.has(String(koleksiyonAdi || '').trim());
+export const FIRESTORE_CANLI_KOLEKSIYONLAR: ReadonlySet<string> = new Set<string>();
+
+export function firestoreKoleksiyonuMu(_koleksiyonAdi: string): boolean {
+  return false;
 }
+

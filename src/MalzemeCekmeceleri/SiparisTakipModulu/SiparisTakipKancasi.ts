@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { limit, where } from 'firebase/firestore';
 import { TakipVerisiTipi, SiparisAsamaTipi } from '@/src/MalzemeCekmeceleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { guvenliSorguDinle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { musteriTeslimZiliCal } from '@/src/MalzemeCekmeceleri/MusteriTeslimZili';
 
 const YEREL_SIPARIS_ANAHTARI = 'afyon_son_aktif_siparis';
@@ -49,17 +47,15 @@ export const useSiparisTakipKancasi = () => {
     };
   }, []);
 
-  // Firebase Firestore üzerinden sipariş durumunu canlı dinle
+  // MariaDB üzerinden sipariş durumunu sekme açıkken periyodik sorgula
   useEffect(() => {
     if (!aktifSiparis?.siparisKodu) return;
 
-    let dinlemeDurdur = () => {};
-    if (canliFirebaseAktifMi()) {
-      dinlemeDurdur = guvenliSorguDinle<any>(
-        'siparisler',
-        [where('siparis_kodu', '==', aktifSiparis.siparisKodu), limit(2)],
-        (siparisler) => {
-          const eslesen = siparisler[0];
+    const dinlemeDurdur = mariaDbSorguDinle<any>(
+      'siparisler',
+      { alan: 'siparis_kodu', deger: aktifSiparis.siparisKodu, maks: 2 },
+      (siparisler) => {
+        const eslesen = siparisler[0];
 
         if (eslesen) {
           const yeniAsama: SiparisAsamaTipi = 
@@ -89,8 +85,9 @@ export const useSiparisTakipKancasi = () => {
             localStorage.setItem(YEREL_SIPARIS_ANAHTARI, JSON.stringify(guncel));
           } catch {}
         }
-      });
-    }
+      },
+      CANLI_POLLING_MS
+    );
 
     return () => {
       dinlemeDurdur();

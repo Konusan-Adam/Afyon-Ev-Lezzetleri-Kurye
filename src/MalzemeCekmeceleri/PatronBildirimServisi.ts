@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
 import {
-  belgeKaydet,
-  belgeSil,
-  koleksiyonuCanliDinle
-} from '@/src/veritabani/FirebaseKoleksiyonServisi';
+  CANLI_POLLING_MS,
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil,
+  mariaDbKoleksiyonDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export type PatronBildirimTuru = 
   | 'yeni_musteri'
@@ -179,12 +179,10 @@ export const patronBildirimiEkle = (
     if (mevcut.length > 100) mevcut.pop();
     localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(mevcut));
 
-    // Canlı Firebase'e anında kaydet
-    if (canliFirebaseAktifMi()) {
-      belgeKaydet('patron_bildirimleri', yeniBildirim.id, yeniBildirim).catch(err => {
-        console.warn('Firebase patron bildirim kayıt uyarısı:', err);
-      });
-    }
+    // MariaDB'ye anında kaydet
+    mariaDbBelgeKaydet('patron_bildirimleri', yeniBildirim.id, yeniBildirim).catch(err => {
+      console.warn('MariaDB patron bildirim kayıt uyarısı:', err);
+    });
 
     // Sesli zil çal
     patronZilSesiCal();
@@ -208,11 +206,9 @@ export const patronBildirimleriniOkunduIsaretle = (): void => {
     const guncel = mevcut.map(b => ({ ...b, okundu_mu: true }));
     localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(guncel));
     
-    if (canliFirebaseAktifMi()) {
-      guncel.forEach(b => {
-        belgeKaydet('patron_bildirimleri', b.id, { okundu_mu: true }).catch(() => {});
-      });
-    }
+    guncel.forEach(b => {
+      mariaDbBelgeKaydet('patron_bildirimleri', b.id, { okundu_mu: true }).catch(() => {});
+    });
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('afyon_patron_yeni_bildirim', { detail: null }));
@@ -226,9 +222,7 @@ export const patronBildirimiSil = (id: string): void => {
     const guncel = mevcut.filter(b => b.id !== id);
     localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(guncel));
 
-    if (canliFirebaseAktifMi()) {
-      belgeSil('patron_bildirimleri', id).catch(() => {});
-    }
+    mariaDbBelgeSil('patron_bildirimleri', id).catch(() => {});
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('afyon_patron_yeni_bildirim', { detail: null }));
@@ -245,10 +239,10 @@ export function usePatronBildirimleri() {
   useEffect(() => {
     let aktif = true;
 
-    // 1. Canlı Firebase dinle (onSnapshot ilk veriyi de getirir, en fazla 50 kayıt)
-    let abonelikDurdur = () => {};
-    if (canliFirebaseAktifMi()) {
-      abonelikDurdur = koleksiyonuCanliDinle<PatronBildirimi>('patron_bildirimleri', (fbBildirimler) => {
+    // 1. Canlı MariaDB dinle (sekme gizliyken duran 7 sn polling, en fazla 50 kayıt)
+    const abonelikDurdur = mariaDbKoleksiyonDinle<PatronBildirimi>(
+      'patron_bildirimleri',
+      (fbBildirimler) => {
         if (!aktif) return;
         if (fbBildirimler && Array.isArray(fbBildirimler)) {
           fbBildirimler.sort((a, b) => (b.id > a.id ? 1 : -1));
@@ -274,10 +268,10 @@ export function usePatronBildirimleri() {
         } else {
           ilkYuklemeBittiRef.current = true;
         }
-      }, 50);
-    } else {
-      ilkYuklemeBittiRef.current = true;
-    }
+      },
+      50,
+      CANLI_POLLING_MS
+    );
 
     // 2. Global pencere içi olayı dinle
     const yerelGuncelle = () => {

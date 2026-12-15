@@ -1,27 +1,30 @@
-import { limit, where } from 'firebase/firestore';
-import { belgeGetir, belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
-import { guvenliBelgeGetir, guvenliSorguGetir } from './GuvenliFirestoreYardimcisi';
 
 async function siparisiHedefliBul(siparisAnahtari: string): Promise<any[]> {
-  const dogrudan = await belgeGetir<any>('siparisler', siparisAnahtari);
+  const dogrudan = await mariaDbBelgeGetir<any>('siparisler', siparisAnahtari);
   if (dogrudan) return [dogrudan];
 
-  const kodIle = await guvenliSorguGetir<any>('siparisler', [
-    where('siparis_kodu', '==', siparisAnahtari),
-    limit(3)
-  ]);
+  const kodIle = await mariaDbSorgula<any>('siparisler', {
+    alan: 'siparis_kodu',
+    deger: siparisAnahtari,
+    maks: 3
+  });
   if (kodIle.length > 0) return kodIle;
 
-  const camelKodIle = await guvenliSorguGetir<any>('siparisler', [
-    where('siparisKodu', '==', siparisAnahtari),
-    limit(3)
-  ]);
-  return camelKodIle;
+  return mariaDbSorgula<any>('siparisler', {
+    alan: 'siparisKodu',
+    deger: siparisAnahtari,
+    maks: 3
+  });
 }
 
 export async function kuryePaketiUzerineAl(
@@ -34,8 +37,8 @@ export async function kuryePaketiUzerineAl(
   try {
     // 🛡️ Tekil belge okuması: Tüm kullanıcıları çekmek yerine sadece ilgili kuryeyi oku
     const kuryeKaydi =
-      (await guvenliBelgeGetir<any>('kullanicilar', kuryeId)) ||
-      (await guvenliBelgeGetir<any>('kuryeler', kuryeId));
+      (await mariaDbBelgeGetir<any>('kullanicilar', kuryeId)) ||
+      (await mariaDbBelgeGetir<any>('kuryeler', kuryeId));
 
     if (
       kuryeKaydi &&
@@ -105,7 +108,7 @@ export async function kuryePaketiUzerineAl(
       );
     }
 
-    const kayit = await belgeKaydet('siparisler', siparis.id || siparisId, {
+    const kayit = await mariaDbBelgeKaydet('siparisler', siparis.id || siparisId, {
       ...siparis,
       ...kuryeAtamaAlanlari,
       durum: 'paketlendi',
@@ -192,7 +195,7 @@ export async function kuryePaketiTeslimAldi(
       );
     }
 
-    const kayit = await belgeKaydet('siparisler', siparis.id || siparisId, {
+    const kayit = await mariaDbBelgeKaydet('siparisler', siparis.id || siparisId, {
       ...siparis,
       asama: 'kuryede',
       durum: 'yolda',
@@ -242,10 +245,11 @@ export async function kuryeZamanAsimiKontrolEt(onbellekPaketler?: any[]) {
   try {
     const adaylar = Array.isArray(onbellekPaketler)
       ? onbellekPaketler
-      : await guvenliSorguGetir<any>('siparisler', [
-          where('asama', '==', 'kurye_geliyor'),
-          limit(25)
-        ]);
+      : await mariaDbSorgula<any>('siparisler', {
+          alan: 'asama',
+          deger: 'kurye_geliyor',
+          maks: 25
+        });
 
     const simdi = Date.now();
     const BEKLEME_SURESI_MS = 5 * 60 * 1000;
@@ -270,7 +274,7 @@ export async function kuryeZamanAsimiKontrolEt(onbellekPaketler?: any[]) {
           durumAciklamasi: 'Kurye 5 dakika içinde teslim almadığı için sistem tarafından havuza geri düşürüldü.'
         };
 
-        await belgeKaydet('siparisler', sip.id, { ...sip, ...guncelVeri });
+        await mariaDbBelgeKaydet('siparisler', sip.id, { ...sip, ...guncelVeri });
         yerelSiparisDurumGuncelle(sip.id, 'paketlendi', guncelVeri.durumAciklamasi, guncelVeri);
 
         patronBildirimiEkle(
@@ -385,13 +389,13 @@ export async function kuryePinDogrulaVeTeslimEt(
 
     if (eslesenler.length > 0) {
       for (const eslesme of eslesenler) {
-        await belgeKaydet('siparisler', eslesme.id, {
+        await mariaDbBelgeKaydet('siparisler', eslesme.id, {
           ...eslesme,
           ...guncelVeri
         });
       }
     } else {
-      await belgeKaydet('siparisler', siparisKodu, guncelVeri);
+      await mariaDbBelgeKaydet('siparisler', siparisKodu, guncelVeri);
     }
 
     yerelSiparisDurumGuncelle(

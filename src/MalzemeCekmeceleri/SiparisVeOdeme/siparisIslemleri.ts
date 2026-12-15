@@ -1,5 +1,4 @@
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbBelgeKaydet, mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
 import { TestSiparis, TestSiparisElemani } from '@/src/veritabani/CanliVeriYardimcisi';
 import { yerelSiparisKaydet } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
@@ -43,18 +42,16 @@ export async function veritabaninaSiparisOlustur(
     platformBedeli: 0,
     netHakedis: baslangicUrunTutari
   };
-  if (canliFirebaseAktifMi()) {
-    try {
-      const komisyonAyarlari = await koleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari');
-      komisyonDetaylari = komisyonHesapla(
-        girdi.toplamTutar,
-        komisyonAyarlari,
-        girdi.mutfakId,
-        girdi.teslimatUcreti
-      );
-    } catch (err) {
-      console.warn('Komisyon ayarları okunamadı, varsayılan ürün tutarı kullanılıyor:', err);
-    }
+  try {
+    const komisyonAyarlari = await mariaDbKoleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari');
+    komisyonDetaylari = komisyonHesapla(
+      girdi.toplamTutar,
+      komisyonAyarlari,
+      girdi.mutfakId,
+      girdi.teslimatUcreti
+    );
+  } catch (err) {
+    console.warn('Komisyon ayarları okunamadı, varsayılan ürün tutarı kullanılıyor:', err);
   }
 
   // 🛡️ Güvenlik Zırhı: Fiyat Manipülasyon Kontrolü (Kupon İndirimi Dahil)
@@ -128,13 +125,11 @@ export async function veritabaninaSiparisOlustur(
     window.dispatchEvent(new CustomEvent('afyon_siparis_durum_degisti', { detail: { siparisKimligi: yeniSiparisKaydi.id, durum: 'beklemede' } }));
   }
 
-  // 2. Canlı Firebase aktifse siparişler koleksiyonuna kaydet
-  if (canliFirebaseAktifMi()) {
-    try {
-      await belgeKaydet('siparisler', yeniSiparisKaydi.id, yeniSiparisKaydi);
-    } catch (fbHata) {
-      console.warn('Firebase sipariş kaydetme uyarısı:', fbHata);
-    }
+  // 2. MariaDB siparişler koleksiyonuna kaydet
+  try {
+    await mariaDbBelgeKaydet('siparisler', yeniSiparisKaydi.id, yeniSiparisKaydi);
+  } catch (dbHata) {
+    console.warn('MariaDB sipariş kaydetme uyarısı:', dbHata);
   }
 
   return yeniSiparisKaydi;

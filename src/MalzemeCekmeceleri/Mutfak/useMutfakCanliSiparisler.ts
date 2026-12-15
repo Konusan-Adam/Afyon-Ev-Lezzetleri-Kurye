@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { limit, where } from 'firebase/firestore';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { guvenliSorguDinle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { mutfakZiliCal } from './MutfakZilServisi';
 
 export interface CanliSiparisTipi {
@@ -20,11 +18,9 @@ export const useMutfakCanliSiparisler = () => {
   const oncekiSayiRef = useRef<number>(0);
 
   useEffect(() => {
-    if (!canliFirebaseAktifMi()) return;
-
-    const abonelikBitir = guvenliSorguDinle<CanliSiparisTipi>(
+    const abonelikBitir = mariaDbSorguDinle<CanliSiparisTipi>(
       'siparisler',
-      [where('durum', 'in', ['hazirlaniyor', 'paketlendi', 'yolda']), limit(40)],
+      { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 40 },
       (yeniSiparisler) => {
         if (oncekiSayiRef.current > 0 && yeniSiparisler.length > oncekiSayiRef.current) {
           const enSon = yeniSiparisler[yeniSiparisler.length - 1] || yeniSiparisler[0];
@@ -36,7 +32,8 @@ export const useMutfakCanliSiparisler = () => {
         }
         oncekiSayiRef.current = yeniSiparisler.length;
         setSiparisler(yeniSiparisler);
-      }
+      },
+      CANLI_POLLING_MS
     );
 
     return () => abonelikBitir();

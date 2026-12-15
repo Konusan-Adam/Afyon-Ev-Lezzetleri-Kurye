@@ -2,11 +2,8 @@
   "appName": "Afyon Kurye",
   "applicationId": "com.afyonevlezzetleri.kurye",
   "apkFileName": "afyon-kurye.apk",
-  "version": "1.0.15",
-  "versionCode": 129,
-  "builtAt": "2026-12-14T16:58:41.311Z",
-  "builtTimestamp": 1797267521311,
-  "firebaseProjectId": "tfy-smart-fishing-511521",
-  "firebaseApiKey": "AIzaSyDiyim-knoseypbgWphWupiCaHqw9VHi6g",
-  "firestoreDatabaseId": "ai-studio-afyonevlezzetler-373e291d-b34e-4126-ac5e-613533550d71"
+  "version": "1.0.16",
+  "versionCode": 132,
+  "builtAt": "2026-12-15T20:23:40.674Z",
+  "builtTimestamp": 1797366220674
 }

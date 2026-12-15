@@ -48,8 +48,8 @@ public class DinleyiciServisi extends Service {
     public static final String EKSTRA_KESINTISIZ = "kesintisiz";
     public static final String EKSTRA_SURE_SN = "sure_sn";
 
-    private static final String ORTAK_PROJE_ID = "tfy-smart-fishing-511521";
-    private static final String ORTAK_VERITABANI_ID = "ai-studio-afyonevlezzetler-373e291d-b34e-4126-ac5e-613533550d71";
+    private static final String MARIADB_API_SORGULA_URL = "https://api.afyonevlezzetleri.com.tr/api.php?islem=sorgula";
+    private static final String VARSAYILAN_PHP_API_ANAHTARI = "5v2rJMA9-afyonevlezzetleri-5v2rJMA9";
 
     private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
     private static final String ALARM_KANAL_ID = "afyon_kurye_siparis_alarmi";
@@ -62,7 +62,7 @@ public class DinleyiciServisi extends Service {
     private final Set<String> bilinenIptaller = new HashSet<>();
     private final Handler anaIsParcacigi = new Handler(Looper.getMainLooper());
     private MediaPlayer aktifCalar;
-    private String firebaseApiAnahtari = "";
+    private String phpApiAnahtari = VARSAYILAN_PHP_API_ANAHTARI;
 
     @Override
     public void onCreate() {
@@ -319,9 +319,9 @@ public class DinleyiciServisi extends Service {
                 sb.append(satir);
             }
             JSONObject meta = new JSONObject(sb.toString());
-            String anahtar = meta.optString("firebaseApiKey", "");
-            if (!anahtar.contains("Dummy")) {
-                firebaseApiAnahtari = anahtar;
+            String anahtar = meta.optString("phpApiKey", "").trim();
+            if (!anahtar.isEmpty()) {
+                phpApiAnahtari = anahtar;
             }
         } catch (Exception ignored) {
         }
@@ -330,7 +330,7 @@ public class DinleyiciServisi extends Service {
     private void canliDinlemeyiBaslat() {
         zamanlayici = Executors.newSingleThreadScheduledExecutor();
         zamanlayici.scheduleWithFixedDelay(() -> {
-            // Ön plandayken WebView canlı onSnapshot dinleyicileri aktif olduğu için ekstra REST okuma yapma
+            // Ön plandayken WebView periyodik api.php sorgulaması aktif olduğu için arka plan servisinde çift sorgu yapma
             if (uygulamaOnPlanda) {
                 return;
             }
@@ -342,7 +342,7 @@ public class DinleyiciServisi extends Service {
             }
             koleksiyonKontrolEt("siparisler", "paketlendi", aktifKuryeId, false);
             koleksiyonKontrolEt("sube_siparisleri", "teslime_hazir", aktifKuryeId, true);
-        }, 15, 60, TimeUnit.SECONDS);
+        }, 5, 10, TimeUnit.SECONDS);
     }
 
     private void koleksiyonKontrolEt(
@@ -353,34 +353,19 @@ public class DinleyiciServisi extends Service {
     ) {
         HttpURLConnection baglanti = null;
         try {
-            StringBuilder urlBuilder = new StringBuilder();
-            urlBuilder.append("https://firestore.googleapis.com/v1/projects/")
-                .append(ORTAK_PROJE_ID)
-                .append("/databases/")
-                .append(ORTAK_VERITABANI_ID)
-                .append("/documents:runQuery");
-
-            if (!firebaseApiAnahtari.isEmpty()) {
-                urlBuilder.append("?key=").append(firebaseApiAnahtari);
-            }
-
-            JSONObject fieldFilter = new JSONObject()
-                .put("field", new JSONObject().put("fieldPath", "durum"))
-                .put("op", "EQUAL")
-                .put("value", new JSONObject().put("stringValue", hazirDurum));
-
-            JSONObject structuredQuery = new JSONObject()
-                .put("from", new JSONArray().put(new JSONObject().put("collectionId", koleksiyonAdi)))
-                .put("where", new JSONObject().put("fieldFilter", fieldFilter))
-                .put("limit", 10);
-
-            String govde = new JSONObject().put("structuredQuery", structuredQuery).toString();
+            String govde = new JSONObject()
+                .put("koleksiyon", koleksiyonAdi)
+                .put("alan", "durum")
+                .put("deger", hazirDurum)
+                .put("maks", 10)
+                .toString();
             byte[] govdeBayt = govde.getBytes(StandardCharsets.UTF_8);
 
-            baglanti = (HttpURLConnection) new URL(urlBuilder.toString()).openConnection();
+            baglanti = (HttpURLConnection) new URL(MARIADB_API_SORGULA_URL).openConnection();
             baglanti.setRequestMethod("POST");
             baglanti.setDoOutput(true);
             baglanti.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            baglanti.setRequestProperty("X-Api-Key", phpApiAnahtari);
             baglanti.setConnectTimeout(8000);
             baglanti.setReadTimeout(8000);
             try (java.io.OutputStream cikti = baglanti.getOutputStream()) {
@@ -396,24 +381,26 @@ public class DinleyiciServisi extends Service {
                 }
             }
 
-            JSONArray sonuclar = new JSONArray(yanit.toString());
-            for (int i = 0; i < sonuclar.length(); i++) {
-                JSONObject satirObj = sonuclar.optJSONObject(i);
-                if (satirObj == null) continue;
-                JSONObject belge = satirObj.optJSONObject("document");
-                if (belge == null) continue;
+            JSONObject yanitObj = new JSONObject(yanit.toString());
+            if (!"basarili".equals(yanitObj.optString("durum", ""))) return;
+            JSONArray veriler = yanitObj.optJSONArray("veriler");
+            if (veriler == null) return;
 
-                String belgeYolu = belge.optString("name", "");
-                JSONObject alanlar = belge.optJSONObject("fields");
-                if (alanlar == null) continue;
+            for (int i = 0; i < veriler.length(); i++) {
+                JSONObject kayit = veriler.optJSONObject(i);
+                if (kayit == null) continue;
 
-                String durum = metinAlaniOku(alanlar, "durum");
-                String atananKurye = metinAlaniOku(alanlar, "kurye_id");
-                String kod = metinAlaniOku(alanlar, "siparis_kodu");
+                String belgeKimligi = metinAlaniOku(kayit, "id");
+                if (belgeKimligi.isEmpty()) belgeKimligi = metinAlaniOku(kayit, "belge_id");
+                if (belgeKimligi.isEmpty()) continue;
+
+                String durum = metinAlaniOku(kayit, "durum");
+                String atananKurye = metinAlaniOku(kayit, "kurye_id");
+                String kod = metinAlaniOku(kayit, "siparis_kodu");
                 if (kod.isEmpty()) kod = "Yeni";
 
                 if (subeSiparisiMi) {
-                    String teslimatTipi = metinAlaniOku(alanlar, "teslimat_tipi");
+                    String teslimatTipi = metinAlaniOku(kayit, "teslimat_tipi");
                     if (!teslimatTipi.isEmpty() && !"teslimat".equals(teslimatTipi)) {
                         continue;
                     }
@@ -422,10 +409,11 @@ public class DinleyiciServisi extends Service {
                 boolean kuryeyeAtandi = !aktifKuryeId.isEmpty() && aktifKuryeId.equals(atananKurye);
                 boolean havuzdaHazir = hazirDurum.equals(durum) && (atananKurye.isEmpty() || kuryeyeAtandi);
 
-                if (havuzdaHazir && !bilinenSiparisler.contains(belgeYolu)) {
-                    bilinenSiparisler.add(belgeYolu);
+                String izlemeAnahtari = koleksiyonAdi + ":" + belgeKimligi;
+                if (havuzdaHazir && !bilinenSiparisler.contains(izlemeAnahtari)) {
+                    bilinenSiparisler.add(izlemeAnahtari);
                     String baslik = subeSiparisiMi ? "Yeni Şube Teslimatı Hazır!" : "Yeni Mutfak Paketi Hazır!";
-                    String adres = metinAlaniOku(alanlar, "teslimat_adresi_metni");
+                    String adres = metinAlaniOku(kayit, "teslimat_adresi_metni");
                     String detay = "#" + kod + (adres.isEmpty() ? " teslim alınmayı bekliyor." : " • " + adres);
                     alarmTetikle(baslik, detay, true, 20, false);
                 }
@@ -438,8 +426,8 @@ public class DinleyiciServisi extends Service {
         }
     }
 
-    private String metinAlaniOku(JSONObject alanlar, String anahtar) {
-        JSONObject obje = alanlar.optJSONObject(anahtar);
-        return obje != null ? obje.optString("stringValue", "") : "";
+    private String metinAlaniOku(JSONObject kayit, String anahtar) {
+        if (kayit == null || kayit.isNull(anahtar)) return "";
+        return kayit.optString(anahtar, "").trim();
     }
 }

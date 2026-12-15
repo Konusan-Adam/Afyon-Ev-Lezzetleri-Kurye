@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
-import { db, canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { firestoreHatasiniYonet, IslemTipi } from '@/src/veritabani/FirebaseHataYoneticisi';
-import { mariaDbSorguDinle, mariaDbSorgula } from '@/src/veritabani/MariaDbIstemcisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbSorguDinle,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeZiliCal } from './KuryeZilServisi';
 import {
   SubeSiparisi,
@@ -12,23 +13,6 @@ import {
 } from './SubeSiparisServisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
-function yetkiHatasiMi(hata: unknown): boolean {
-  if (!hata) return false;
-  const mesaj = hata instanceof Error ? hata.message : String(hata);
-  return (
-    mesaj.includes('permission') ||
-    mesaj.includes('insufficient') ||
-    (hata as any)?.code === 'permission-denied'
-  );
-}
-function yetkiHatasiniGunlugle(hata: unknown, yol: string): void {
-  if (!yetkiHatasiMi(hata)) return;
-  try {
-    firestoreHatasiniYonet(hata, IslemTipi.LIST, yol);
-  } catch {
-    // Loglandı, snapshot dinleyicisi çökertilmez
-  }
-}
 export const useKuryeSubeSiparisleri = (
   kuryeId: string,
   kuryeAdi: string,
@@ -48,7 +32,7 @@ export const useKuryeSubeSiparisleri = (
   const bilinenHavuzIdleriRef = useRef<Set<string>>(new Set());
   const ilkHavuzYuklendiRef = useRef<boolean>(false);
 
-  // Tamamlanan şube siparişleri MariaDB üzerinden dinlenir (Firestore teslim_edildi dinleyicisi açılmaz)
+  // Tamamlanan şube siparişleri MariaDB üzerinden dinlenir
   useEffect(() => {
     if (!kuryeId) {
       setTamamlananArsivSube([]);
@@ -96,32 +80,16 @@ export const useKuryeSubeSiparisleri = (
     };
   }, [kuryeId]);
 
-  // Canlı aktif şube siparişleri Firestore'da dinlenir
+  // Canlı aktif şube siparişleri MariaDB üzerinden 7 sn'de bir (sekme gizliyken durur) sorgulanır
   useEffect(() => {
-    if (!canliFirebaseAktifMi()) {
-      setHavuzSiparisleri([]);
-      setBenimAktifSiparislerim([]);
-      setYukleniyor(false);
-      return;
-    }
-
-    const subeSiparisKoleksiyonu = collection(db, 'sube_siparisleri');
-
-    // 1. Kurye Havuzu: teslimat_tipi == 'teslimat' ve durum == 'teslime_hazir'
-    const havuzSorgusu = query(
-      subeSiparisKoleksiyonu,
-      where('teslimat_tipi', '==', 'teslimat'),
-      where('durum', '==', 'teslime_hazir'),
-      limit(30)
-    );
-
-    const havuzAboneligi = onSnapshot(
-      havuzSorgusu,
-      (snap) => {
-        const liste = snap.docs.map((d) => ({
-          id: d.id,
-          ...d.data()
-        })) as SubeSiparisi[];
+    // 1. Kurye Havuzu: durum == 'teslime_hazir' ve teslimat_tipi == 'teslimat'
+    const havuzAboneligi = mariaDbSorguDinle<SubeSiparisi>(
+      'sube_siparisleri',
+      { alan: 'durum', deger: 'teslime_hazir', maks: 30 },
+      (hamListe) => {
+        const liste = (hamListe || []).filter(
+          (s) => !s?.teslimat_tipi || s.teslimat_tipi === 'teslimat'
+        );
 
         if (ilkHavuzYuklendiRef.current) {
           for (const siparis of liste) {
@@ -140,37 +108,21 @@ export const useKuryeSubeSiparisleri = (
         setHavuzSiparisleri(liste);
         setYukleniyor(false);
       },
-      (hata) => {
-        setYukleniyor(false);
-        yetkiHatasiniGunlugle(hata, 'sube_siparisleri');
-        console.warn('Şube sipariş havuzu dinleme hatası:', hata);
-      }
+      CANLI_POLLING_MS
     );
 
-    // 2. Kuryenin yoldaki aktif şube görevleri (teslime_hazir zaten havuzSorgusu ile gelir)
+    // 2. Kuryenin yoldaki aktif şube görevleri
     let aktifGorevAboneligi = () => {};
 
     if (kuryeId) {
-      const aktifGorevSorgusu = query(
-        subeSiparisKoleksiyonu,
-        where('kurye_id', '==', kuryeId),
-        where('durum', '==', 'yolda'),
-        limit(20)
-      );
-
-      aktifGorevAboneligi = onSnapshot(
-        aktifGorevSorgusu,
-        (snap) => {
-          const liste = snap.docs.map((d) => ({
-            id: d.id,
-            ...d.data()
-          })) as SubeSiparisi[];
-          setBenimAktifSiparislerim(liste);
+      aktifGorevAboneligi = mariaDbSorguDinle<SubeSiparisi>(
+        'sube_siparisleri',
+        { alan: 'kurye_id', deger: kuryeId, maks: 25 },
+        (hamListe) => {
+          const yoldakiler = (hamListe || []).filter((s) => s?.durum === 'yolda');
+          setBenimAktifSiparislerim(yoldakiler);
         },
-        (hata) => {
-          yetkiHatasiniGunlugle(hata, 'sube_siparisleri');
-          console.warn('Aktif şube görevleri dinleme hatası:', hata);
-        }
+        CANLI_POLLING_MS
       );
     }
 

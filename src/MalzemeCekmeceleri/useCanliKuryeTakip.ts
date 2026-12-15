@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { KuryeCanliKonumBilgisi } from '@/src/MalzemeCekmeceleri/CanliTakip/CanliTakipTipleri';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { CANLI_POLLING_MS, mariaDbKoleksiyonDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { gercekMesafeMetreHesapla, tahminiSureDakikaHesapla } from '@/src/MalzemeCekmeceleri/CanliTakip/mesafeVeSureHesaplayici';
 
 // Afyonkarahisar merkez teslimat referans koordinatı
@@ -81,10 +81,15 @@ export function useCanliKuryeTakip(siparisKodu: string) {
       });
     };
 
-    // Firebase'deki kurye_konumlari koleksiyonunu canlı dinle (onSnapshot ilk veriyi de getirir)
-    canliDinleyiciyiDurdur = koleksiyonuCanliDinle<any>('kurye_konumlari', (guncelVeriler) => {
-      konumuGuncelle(guncelVeriler);
-    }, 30);
+    // MariaDB'deki kurye_konumlari koleksiyonunu sekme açıkken periyodik sorgula
+    canliDinleyiciyiDurdur = mariaDbKoleksiyonDinle<any>(
+      'kurye_konumlari',
+      (guncelVeriler) => {
+        konumuGuncelle(guncelVeriler);
+      },
+      30,
+      CANLI_POLLING_MS
+    );
 
     return () => {
       canliDinleyiciyiDurdur();

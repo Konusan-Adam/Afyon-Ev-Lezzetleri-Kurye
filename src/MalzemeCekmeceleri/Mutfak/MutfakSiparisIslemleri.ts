@@ -1,41 +1,42 @@
-import { limit, where } from 'firebase/firestore';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeGetir, belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
-import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
-import { guvenliSorguGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import {
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { yerelSiparisDurumGuncelle } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 
 async function siparisBelgeleriniHedefliBul(siparisId: string, siparisKodu?: string): Promise<any[]> {
-  if (!canliFirebaseAktifMi()) return [];
   const bulunan = new Map<string, any>();
 
   if (siparisId) {
-    const dogrudan = await belgeGetir<any>('siparisler', siparisId);
+    const dogrudan = await mariaDbBelgeGetir<any>('siparisler', siparisId);
     if (dogrudan?.id) bulunan.set(dogrudan.id, dogrudan);
   }
 
   if (siparisKodu && siparisKodu !== siparisId) {
-    const kodBelge = await belgeGetir<any>('siparisler', siparisKodu);
+    const kodBelge = await mariaDbBelgeGetir<any>('siparisler', siparisKodu);
     if (kodBelge?.id) bulunan.set(kodBelge.id, kodBelge);
   }
 
   if (bulunan.size === 0) {
     const aranan = siparisKodu || siparisId;
     if (aranan) {
-      const sorgu1 = await guvenliSorguGetir<any>('siparisler', [
-        where('siparis_kodu', '==', aranan),
-        limit(3)
-      ]);
+      const sorgu1 = await mariaDbSorgula<any>('siparisler', {
+        alan: 'siparis_kodu',
+        deger: aranan,
+        maks: 3
+      });
       sorgu1.forEach((d) => {
         if (d?.id) bulunan.set(d.id, d);
       });
 
       if (bulunan.size === 0) {
-        const sorgu2 = await guvenliSorguGetir<any>('siparisler', [
-          where('siparisKodu', '==', aranan),
-          limit(3)
-        ]);
+        const sorgu2 = await mariaDbSorgula<any>('siparisler', {
+          alan: 'siparisKodu',
+          deger: aranan,
+          maks: 3
+        });
         sorgu2.forEach((d) => {
           if (d?.id) bulunan.set(d.id, d);
         });
@@ -91,12 +92,10 @@ export async function mutfakSiparisDurumuGuncelle(
   };
 
   let eslesenBelgeler: any[] = [];
-  if (canliFirebaseAktifMi()) {
-    try {
-      eslesenBelgeler = await siparisBelgeleriniHedefliBul(siparisId, siparisKodu);
-    } catch (hata) {
-      console.warn('Firebase mutfak sipariş arama hatası:', hata);
-    }
+  try {
+    eslesenBelgeler = await siparisBelgeleriniHedefliBul(siparisId, siparisKodu);
+  } catch (hata) {
+    console.warn('MariaDB mutfak sipariş arama hatası:', hata);
   }
 
   // Sıcak-Soğuk Arşiv Kuralı: teslim_edildi olduğunda ÖNCE MariaDB tamamlanan_siparisler'e yaz ve doğrula
@@ -140,34 +139,32 @@ export async function mutfakSiparisDurumuGuncelle(
     );
   }
 
-  // 3. Canlı Firebase Firestore (aktif belgeyi silmeden günceller)
-  if (canliFirebaseAktifMi()) {
-    try {
-      if (eslesenBelgeler.length > 0) {
-        for (const fbDoc of eslesenBelgeler) {
-          await belgeKaydet('siparisler', fbDoc.id, guncellenecekVeri);
-        }
-      } else if (siparisId) {
-        await belgeKaydet('siparisler', siparisId, guncellenecekVeri);
+  // 3. Canlı MariaDB siparisler tablosunu güncelle
+  try {
+    if (eslesenBelgeler.length > 0) {
+      for (const dbDoc of eslesenBelgeler) {
+        await mariaDbBelgeKaydet('siparisler', dbDoc.id, { ...dbDoc, ...guncellenecekVeri });
       }
-
-      if (yeniDurum === 'paketlendi') {
-        patronBildirimiEkle(
-          'siparis_durumu',
-          'Kurye Çağrıldı! 🚴‍♂️',
-          `#${siparisKodu || siparisId} nolu sipariş paketlendi, kurye bekleniyor.`,
-          siparisId
-        );
-      } else if (yeniDurum === 'yolda') {
-        patronBildirimiEkle(
-          'siparis_durumu',
-          'Paket Kuryeye Teslim Edildi! 🛵',
-          `#${siparisKodu || siparisId} nolu sipariş kuryeye teslim edildi ve yola çıktı.`,
-          siparisId
-        );
-      }
-    } catch (hata) {
-      console.warn('Firebase mutfak durum güncelleme hatası:', hata);
+    } else if (siparisId) {
+      await mariaDbBelgeKaydet('siparisler', siparisId, guncellenecekVeri);
     }
+
+    if (yeniDurum === 'paketlendi') {
+      patronBildirimiEkle(
+        'siparis_durumu',
+        'Kurye Çağrıldı! 🚴‍♂️',
+        `#${siparisKodu || siparisId} nolu sipariş paketlendi, kurye bekleniyor.`,
+        siparisId
+      );
+    } else if (yeniDurum === 'yolda') {
+      patronBildirimiEkle(
+        'siparis_durumu',
+        'Paket Kuryeye Teslim Edildi! 🛵',
+        `#${siparisKodu || siparisId} nolu sipariş kuryeye teslim edildi ve yola çıktı.`,
+        siparisId
+      );
+    }
+  } catch (hata) {
+    console.warn('MariaDB mutfak durum güncelleme hatası:', hata);
   }
 }

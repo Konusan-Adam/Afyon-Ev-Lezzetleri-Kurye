@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { limit, where } from 'firebase/firestore';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { guvenliSorguDinle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { mutfakZiliCal } from './MutfakZilServisi';
 import { mutfakTeslimZiliCal } from '@/src/MalzemeCekmeceleri/MutfakTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
@@ -87,13 +85,11 @@ export function useMutfakBildirimleri(mutfakId: string) {
     window.addEventListener('afyon_yeni_mutfak_siparisi', yerelOlayDinle);
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
 
-    // 2. Canlı Firebase Dinleyicisi (yalnızca ilgili durumlar ve en fazla 30 kayıt)
-    let abonelikDurdur = () => {};
-    if (canliFirebaseAktifMi()) {
-      abonelikDurdur = guvenliSorguDinle<any>(
-        'siparisler',
-        [where('durum', 'in', ['hazirlaniyor', 'teslim_edildi']), limit(30)],
-        (liste) => {
+    // 2. Canlı MariaDB Dinleyicisi (yalnızca ilgili durumlar, sekme gizliyken durur)
+    const abonelikDurdur = mariaDbSorguDinle<any>(
+      'siparisler',
+      { alan: 'durum', degerler: ['hazirlaniyor', 'teslim_edildi'], maks: 30 },
+      (liste) => {
         if (!Array.isArray(liste)) return;
 
         if (ilkYukleme.current) {
@@ -131,8 +127,9 @@ export function useMutfakBildirimleri(mutfakId: string) {
           yeniGelenler.forEach((s) => bilinenSiparisIdleri.current.add(s.id));
           yeniSiparisBildir(yeniGelenler[0]);
         }
-      });
-    }
+      },
+      CANLI_POLLING_MS
+    );
 
     return () => {
       window.removeEventListener('afyon_siparis_eklendi', yerelOlayDinle);

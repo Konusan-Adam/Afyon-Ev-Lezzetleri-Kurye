@@ -2,9 +2,10 @@ export const MARIADB_API_TABAN_URL = 'https://api.afyonevlezzetleri.com.tr/api.p
 
 export const MARIADB_DEGISIM_OLAYI = 'afyon_mariadb_koleksiyon_degisti';
 export const MARIADB_BAGLANTI_OLAYI = 'afyon_mariadb_baglanti_durumu';
-const VARSAYILAN_POLLING_MS = 20000;
-const MIN_POLLING_MS = 15000;
-const MAKS_POLLING_MS = 45000;
+export const CANLI_POLLING_MS = 2500;
+const VARSAYILAN_POLLING_MS = 3000;
+const MIN_POLLING_MS = 2000;
+const MAKS_POLLING_MS = 30000;
 const API_ZAMAN_ASIMI_MS = 12000;
 
 let sonBaglantiHatasi = '';

@@ -31,7 +31,7 @@ export function firestoreHatasiniYonet(
   islemTipi: IslemTipi,
   yol: string | null
 ): never {
-  const aktifKullanici = auth?.currentUser;
+  const aktifKullanici: any = (auth as any)?.currentUser;
   const hataDetayi: FirestoreHataBilgisi = {
     error: hata instanceof Error ? hata.message : String(hata),
     authInfo: {
@@ -40,9 +40,9 @@ export function firestoreHatasiniYonet(
       emailVerified: aktifKullanici?.emailVerified ?? null,
       isAnonymous: aktifKullanici?.isAnonymous ?? null,
       tenantId: aktifKullanici?.tenantId ?? null,
-      providerInfo: aktifKullanici?.providerData?.map((p) => ({
-        providerId: p.providerId,
-        email: p.email,
+      providerInfo: aktifKullanici?.providerData?.map((p: any) => ({
+        providerId: p?.providerId ?? null,
+        email: p?.email ?? null,
       })) || [],
     },
     operationType: islemTipi,

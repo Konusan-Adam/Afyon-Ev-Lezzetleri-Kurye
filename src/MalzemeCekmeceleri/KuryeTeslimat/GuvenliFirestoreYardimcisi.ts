@@ -1,20 +1,6 @@
+import type { QueryConstraint } from 'firebase/firestore';
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  query,
-  setDoc,
-  type QueryConstraint
-} from 'firebase/firestore';
-import {
-  canliFirebaseAktifMi,
-  firebaseVeritabani
-} from '@/src/veritabani/FirebaseIstemcisi';
-import { firestoreKoleksiyonuMu } from '@/src/veritabani/HibritVeritabaniHaritasi';
-import {
+  CANLI_POLLING_MS,
   mariaDbBelgeDinle,
   mariaDbBelgeGetir,
   mariaDbBelgeKaydet,
@@ -68,40 +54,15 @@ export async function guvenliKoleksiyonGetir<T>(
   koleksiyonAdi: string,
   maksimumBelge: number = 100
 ): Promise<T[]> {
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, maksimumBelge);
-  }
-  if (!canliFirebaseAktifMi()) return [];
-  try {
-    const sorgu = query(
-      collection(firebaseVeritabani, koleksiyonAdi),
-      limit(Math.max(1, maksimumBelge))
-    );
-    const snap = await getDocs(sorgu);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
-  } catch (hata) {
-    console.warn(`Güvenli Firestore okuma uyarısı (${koleksiyonAdi}):`, hata);
-    return [];
-  }
+  return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, maksimumBelge);
 }
 
 export async function guvenliSorguGetir<T>(
   koleksiyonAdi: string,
   kisitlamalar: QueryConstraint[]
 ): Promise<T[]> {
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    const secenekler = kisitlamalardanMariaDbSecenegiCikar(kisitlamalar);
-    return mariaDbSorgula<T>(koleksiyonAdi, secenekler);
-  }
-  if (!canliFirebaseAktifMi()) return [];
-  try {
-    const sorgu = query(collection(firebaseVeritabani, koleksiyonAdi), ...kisitlamalar);
-    const snap = await getDocs(sorgu);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
-  } catch (hata) {
-    console.warn(`Güvenli Firestore sorgu okuma uyarısı (${koleksiyonAdi}):`, hata);
-    return [];
-  }
+  const secenekler = kisitlamalardanMariaDbSecenegiCikar(kisitlamalar);
+  return mariaDbSorgula<T>(koleksiyonAdi, secenekler);
 }
 
 export async function guvenliBelgeGetir<T>(
@@ -109,17 +70,7 @@ export async function guvenliBelgeGetir<T>(
   belgeId: string
 ): Promise<T | null> {
   if (!belgeId) return null;
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    return mariaDbBelgeGetir<T>(koleksiyonAdi, belgeId);
-  }
-  if (!canliFirebaseAktifMi()) return null;
-  try {
-    const snap = await getDoc(doc(firebaseVeritabani, koleksiyonAdi, belgeId));
-    return snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null;
-  } catch (hata) {
-    console.warn(`Güvenli Firestore belge okuma uyarısı (${koleksiyonAdi}/${belgeId}):`, hata);
-    return null;
-  }
+  return mariaDbBelgeGetir<T>(koleksiyonAdi, belgeId);
 }
 
 export async function guvenliBelgeKaydet(
@@ -129,98 +80,34 @@ export async function guvenliBelgeKaydet(
   merge: boolean = true
 ): Promise<boolean> {
   if (!belgeId) return false;
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    return mariaDbBelgeKaydet(koleksiyonAdi, belgeId, veri, merge);
-  }
-  if (!canliFirebaseAktifMi()) return false;
-  try {
-    await setDoc(
-      doc(firebaseVeritabani, koleksiyonAdi, belgeId),
-      tanimsizAlanlariTemizle(veri),
-      merge ? { merge: true } : {}
-    );
-    return true;
-  } catch (hata) {
-    console.warn(`Güvenli Firestore yazma uyarısı (${koleksiyonAdi}/${belgeId}):`, hata);
-    return false;
-  }
+  return mariaDbBelgeKaydet(koleksiyonAdi, belgeId, tanimsizAlanlariTemizle(veri), merge);
 }
 
 export function guvenliKoleksiyonDinle<T>(
   koleksiyonAdi: string,
   geriCagirim: (veriler: T[]) => void,
-  maksimumBelge: number = 100
+  maksimumBelge: number = 100,
+  aralikMs: number = CANLI_POLLING_MS
 ): () => void {
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    return mariaDbKoleksiyonDinle<T>(koleksiyonAdi, geriCagirim, maksimumBelge);
-  }
-  if (!canliFirebaseAktifMi()) return () => {};
-  try {
-    const sorgu = query(
-      collection(firebaseVeritabani, koleksiyonAdi),
-      limit(Math.max(1, maksimumBelge))
-    );
-    return onSnapshot(
-      sorgu,
-      (snap) => {
-        geriCagirim(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T));
-      },
-      (hata) => {
-        console.warn(`Güvenli Firestore dinleme uyarısı (${koleksiyonAdi}):`, hata);
-      }
-    );
-  } catch {
-    return () => {};
-  }
+  return mariaDbKoleksiyonDinle<T>(koleksiyonAdi, geriCagirim, maksimumBelge, aralikMs);
 }
 
 export function guvenliSorguDinle<T>(
   koleksiyonAdi: string,
   kisitlamalar: QueryConstraint[],
-  geriCagirim: (veriler: T[]) => void
+  geriCagirim: (veriler: T[]) => void,
+  aralikMs: number = CANLI_POLLING_MS
 ): () => void {
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    const secenekler = kisitlamalardanMariaDbSecenegiCikar(kisitlamalar);
-    return mariaDbSorguDinle<T>(koleksiyonAdi, secenekler, geriCagirim);
-  }
-  if (!canliFirebaseAktifMi()) return () => {};
-  try {
-    const sorgu = query(collection(firebaseVeritabani, koleksiyonAdi), ...kisitlamalar);
-    return onSnapshot(
-      sorgu,
-      (snap) => {
-        geriCagirim(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T));
-      },
-      (hata) => {
-        console.warn(`Güvenli Firestore sorgu dinleme uyarısı (${koleksiyonAdi}):`, hata);
-      }
-    );
-  } catch {
-    return () => {};
-  }
+  const secenekler = kisitlamalardanMariaDbSecenegiCikar(kisitlamalar);
+  return mariaDbSorguDinle<T>(koleksiyonAdi, secenekler, geriCagirim, aralikMs);
 }
 
 export function guvenliBelgeDinle<T>(
   koleksiyonAdi: string,
   belgeId: string,
-  geriCagirim: (veri: T | null) => void
+  geriCagirim: (veri: T | null) => void,
+  aralikMs: number = CANLI_POLLING_MS
 ): () => void {
   if (!belgeId) return () => {};
-  if (!firestoreKoleksiyonuMu(koleksiyonAdi)) {
-    return mariaDbBelgeDinle<T>(koleksiyonAdi, belgeId, geriCagirim);
-  }
-  if (!canliFirebaseAktifMi()) return () => {};
-  try {
-    return onSnapshot(
-      doc(firebaseVeritabani, koleksiyonAdi, belgeId),
-      (snap) => {
-        geriCagirim(snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null);
-      },
-      (hata) => {
-        console.warn(`Güvenli Firestore belge dinleme uyarısı (${koleksiyonAdi}/${belgeId}):`, hata);
-      }
-    );
-  } catch {
-    return () => {};
-  }
+  return mariaDbBelgeDinle<T>(koleksiyonAdi, belgeId, geriCagirim, aralikMs);
 }

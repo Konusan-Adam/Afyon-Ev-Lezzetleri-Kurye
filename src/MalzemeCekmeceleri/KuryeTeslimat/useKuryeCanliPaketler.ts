@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { limit, where } from 'firebase/firestore';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { mariaDbSorguDinle, mariaDbSorgula } from '@/src/veritabani/MariaDbIstemcisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbSorguDinle,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { siparisIptalEt } from '@/src/MalzemeCekmeceleri/MutfakYonetimi/siparisIptalIslemleri';
 import {
@@ -10,7 +12,6 @@ import {
   kuryePinDogrulaVeTeslimEt,
   kuryeZamanAsimiKontrolEt
 } from './KuryePinServisi';
-import { guvenliSorguDinle } from './GuvenliFirestoreYardimcisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
 
 export const useKuryeCanliPaketler = (
@@ -83,7 +84,6 @@ export const useKuryeCanliPaketler = (
   useEffect(() => {
     listeleriBirlestir();
 
-    let aktifHavuzAbonelik = () => {};
     let tamamlananAbonelik = () => {};
 
     if (kuryeId) {
@@ -98,16 +98,16 @@ export const useKuryeCanliPaketler = (
       );
     }
 
-    if (canliFirebaseAktifMi()) {
-      aktifHavuzAbonelik = guvenliSorguDinle<any>(
-        'siparisler',
-        [where('durum', 'in', ['paketlendi', 'yolda']), limit(40)],
-        (liste) => {
-          aktifHavuzRef.current = liste;
-          listeleriBirlestir();
-        }
-      );
-    }
+    // Canlı paket havuzu MariaDB api.php üzerinden 7 sn'de bir (sekme gizliyken durur) sorgulanır
+    const aktifHavuzAbonelik = mariaDbSorguDinle<any>(
+      'siparisler',
+      { alan: 'durum', degerler: ['paketlendi', 'yolda'], maks: 40 },
+      (liste) => {
+        aktifHavuzRef.current = liste;
+        listeleriBirlestir();
+      },
+      CANLI_POLLING_MS
+    );
 
     // Sadece elde `kurye_geliyor` aşamasında paket varsa 5 dk zaman aşımını kontrol et (boş sorgu atmaz)
     const zamanAsimiInterval = setInterval(() => {

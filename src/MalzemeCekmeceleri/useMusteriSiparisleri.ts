@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { limit, where } from 'firebase/firestore';
 import { TEST_SIPARISLERI, TestSiparis } from '@/src/veritabani/CanliVeriYardimcisi';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { guvenliSorguDinle, guvenliSorguGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbSorguDinle,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 const SIPARIS_YEREL_DEPO_ANAHTARI = 'afyon_ev_lezzetleri_siparisleri_v1';
 
@@ -203,40 +205,38 @@ export function useMusteriSiparisleri(musteriId?: string, musteriTelefon?: strin
     setYukleniyor(true);
     setHata(null);
 
-    if (canliFirebaseAktifMi()) {
-      try {
-        const kisitlamalar = musteriId
-          ? [where('musteri_id', '==', musteriId), limit(30)]
-          : [where('durum', 'in', ['hazirlaniyor', 'paketlendi', 'yolda']), limit(30)];
-        const fbSiparisler = await guvenliSorguGetir<any>('siparisler', kisitlamalar);
-        if (fbSiparisler && Array.isArray(fbSiparisler) && fbSiparisler.length > 0) {
-          hamKayitlariIsle(fbSiparisler);
-          return;
-        }
-      } catch (err: any) {
-        console.warn('Firebase siparişler okunurken hata:', err);
+    try {
+      const sorguSecenekleri = musteriId
+        ? { alan: 'musteri_id', deger: musteriId, maks: 30 }
+        : { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 30 };
+      const mariaSiparisler = await mariaDbSorgula<any>('siparisler', sorguSecenekleri);
+      if (mariaSiparisler && Array.isArray(mariaSiparisler) && mariaSiparisler.length > 0) {
+        hamKayitlariIsle(mariaSiparisler);
+        return;
       }
+    } catch (err: any) {
+      console.warn('MariaDB siparişler okunurken hata:', err);
     }
 
     yerelSiparisleriYukle();
   }, [musteriId, hamKayitlariIsle, yerelSiparisleriYukle]);
 
   useEffect(() => {
-    let abonelikDurdur = () => {};
-    if (canliFirebaseAktifMi()) {
-      const kisitlamalar = musteriId
-        ? [where('musteri_id', '==', musteriId), limit(30)]
-        : [where('durum', 'in', ['hazirlaniyor', 'paketlendi', 'yolda']), limit(30)];
-      abonelikDurdur = guvenliSorguDinle<any>('siparisler', kisitlamalar, (fbSiparisler) => {
-        if (fbSiparisler && fbSiparisler.length > 0) {
-          hamKayitlariIsle(fbSiparisler);
+    const sorguSecenekleri = musteriId
+      ? { alan: 'musteri_id', deger: musteriId, maks: 30 }
+      : { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 30 };
+    const abonelikDurdur = mariaDbSorguDinle<any>(
+      'siparisler',
+      sorguSecenekleri,
+      (mariaSiparisler) => {
+        if (mariaSiparisler && mariaSiparisler.length > 0) {
+          hamKayitlariIsle(mariaSiparisler);
         } else {
           yerelSiparisleriYukle();
         }
-      });
-    } else {
-      yerelSiparisleriYukle();
-    }
+      },
+      CANLI_POLLING_MS
+    );
 
     const olayDinle = () => {
       yerelSiparisleriYukle();

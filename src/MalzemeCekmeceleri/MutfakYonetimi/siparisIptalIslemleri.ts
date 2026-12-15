@@ -1,27 +1,29 @@
-import { limit, where } from 'firebase/firestore';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeGetir, belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
-import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
-import { guvenliSorguGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/GuvenliFirestoreYardimcisi';
+import {
+  mariaDbBelgeGetir,
+  mariaDbBelgeKaydet,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { kuryeIptalBeyaniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 
 async function siparisiHedefliBul(siparisKimligi: string): Promise<any[]> {
-  if (!canliFirebaseAktifMi() || !siparisKimligi) return [];
-  const dogrudan = await belgeGetir<any>('siparisler', siparisKimligi);
+  if (!siparisKimligi) return [];
+  const dogrudan = await mariaDbBelgeGetir<any>('siparisler', siparisKimligi);
   if (dogrudan) return [dogrudan];
 
-  const kodIle = await guvenliSorguGetir<any>('siparisler', [
-    where('siparis_kodu', '==', siparisKimligi),
-    limit(3)
-  ]);
+  const kodIle = await mariaDbSorgula<any>('siparisler', {
+    alan: 'siparis_kodu',
+    deger: siparisKimligi,
+    maks: 3
+  });
   if (kodIle.length > 0) return kodIle;
 
-  return guvenliSorguGetir<any>('siparisler', [
-    where('siparisKodu', '==', siparisKimligi),
-    limit(3)
-  ]);
+  return mariaDbSorgula<any>('siparisler', {
+    alan: 'siparisKodu',
+    deger: siparisKimligi,
+    maks: 3
+  });
 }
 
 export async function siparisIptalEt(
@@ -50,12 +52,10 @@ export async function siparisIptalEt(
   );
 
   let fbEslesenler: any[] = [];
-  if (canliFirebaseAktifMi()) {
-    try {
-      fbEslesenler = await siparisiHedefliBul(siparisKimligi);
-    } catch (hata) {
-      console.warn('Firebase sipariş arama hatası:', hata);
-    }
+  try {
+    fbEslesenler = await siparisiHedefliBul(siparisKimligi);
+  } catch (hata) {
+    console.warn('MariaDB sipariş arama hatası:', hata);
   }
 
   const referansSiparis = fbEslesenler[0] || yerelEslesen;
@@ -124,27 +124,25 @@ export async function siparisIptalEt(
     }
   }
 
-  // 3. Canlı Firebase güncellemesi (aktif belgeyi silmez, durumunu günceller)
-  if (canliFirebaseAktifMi()) {
-    try {
-      const guncellenecekVeri = {
-        durum: 'iptal_edildi',
-        ...iptalEkAlanlari,
-        durumAciklamasi: aciklamaMetni,
-        durum_aciklamasi: aciklamaMetni,
-        sonGuncelleme: new Date().toLocaleTimeString('tr-TR')
-      };
+  // 3. Canlı MariaDB siparisler güncellemesi (aktif belgeyi silmez, durumunu günceller)
+  try {
+    const guncellenecekVeri = {
+      durum: 'iptal_edildi',
+      ...iptalEkAlanlari,
+      durumAciklamasi: aciklamaMetni,
+      durum_aciklamasi: aciklamaMetni,
+      sonGuncelleme: new Date().toLocaleTimeString('tr-TR')
+    };
 
-      if (fbEslesenler.length > 0) {
-        for (const fbDoc of fbEslesenler) {
-          await belgeKaydet('siparisler', fbDoc.id, guncellenecekVeri);
-        }
-      } else {
-        await belgeKaydet('siparisler', siparisKimligi, guncellenecekVeri);
+    if (fbEslesenler.length > 0) {
+      for (const dbDoc of fbEslesenler) {
+        await mariaDbBelgeKaydet('siparisler', dbDoc.id, { ...dbDoc, ...guncellenecekVeri });
       }
-    } catch (hata) {
-      console.warn('Firebase sipariş iptal güncelleme hatası:', hata);
+    } else {
+      await mariaDbBelgeKaydet('siparisler', siparisKimligi, guncellenecekVeri);
     }
+  } catch (hata) {
+    console.warn('MariaDB sipariş iptal güncelleme hatası:', hata);
   }
 
   // 4. Kurye kaynaklı iptalde RFC 3161 + SHA-256 zaman damgalı hukuki delil kaydı

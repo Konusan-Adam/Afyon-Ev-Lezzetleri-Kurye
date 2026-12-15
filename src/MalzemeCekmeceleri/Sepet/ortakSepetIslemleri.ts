@@ -4,8 +4,11 @@ import {
   OrtakSepetElemani,
   Yemek,
 } from '@/src/veritabani/VeriTipleri';
-import { canliFirebaseAktifMi } from '@/src/veritabani/FirebaseIstemcisi';
-import { belgeKaydet, belgeSil, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil,
+  mariaDbSorgula
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 const SABIT_MUSTERI_KIMLIGI = '00000000-0000-0000-0000-000000000001';
 
@@ -55,11 +58,9 @@ export async function yeniOrtakSepetOlustur(
     depo.katilimcilar.push(katilimci);
     yerelOrtakSepetKaydet(depo);
 
-    // Firebase aktifse Firestore'a kaydet
-    if (canliFirebaseAktifMi()) {
-      await belgeKaydet('ortak_sepetler', sepet.kimlik, sepet);
-      await belgeKaydet('ortak_sepet_katilimcilari', katilimci.kimlik, katilimci);
-    }
+    // MariaDB'ye kaydet
+    await mariaDbBelgeKaydet('ortak_sepetler', sepet.kimlik, sepet);
+    await mariaDbBelgeKaydet('ortak_sepet_katilimcilari', katilimci.kimlik, katilimci);
 
     return { sepet, katilimci };
   } catch (hata) {
@@ -76,10 +77,12 @@ export async function kodaGoreOrtakSepeteKatil(
     const arananKod = sepetKodu.trim().toUpperCase();
     let sepet: OrtakSepet | null = null;
 
-    if (canliFirebaseAktifMi()) {
-      const fbSepetler = await koleksiyonGetir<OrtakSepet>('ortak_sepetler');
-      sepet = fbSepetler.find(s => s.sepet_kodu === arananKod && s.durum === 'aktif') || null;
-    }
+    const bulunanSepetler = await mariaDbSorgula<OrtakSepet>('ortak_sepetler', {
+      alan: 'sepet_kodu',
+      deger: arananKod,
+      maks: 5
+    });
+    sepet = bulunanSepetler.find(s => s.durum === 'aktif') || null;
 
     if (!sepet) {
       const depo = yerelOrtakSepetVerisi();
@@ -102,9 +105,7 @@ export async function kodaGoreOrtakSepeteKatil(
     depo.katilimcilar.push(katilimci);
     yerelOrtakSepetKaydet(depo);
 
-    if (canliFirebaseAktifMi()) {
-      await belgeKaydet('ortak_sepet_katilimcilari', katilimci.kimlik, katilimci);
-    }
+    await mariaDbBelgeKaydet('ortak_sepet_katilimcilari', katilimci.kimlik, katilimci);
 
     return { sepet, katilimci };
   } catch (hata) {
@@ -118,19 +119,22 @@ export async function ortakSepetDetaylariniGetir(sepetKimligi: string): Promise<
   elemanlar: OrtakSepetElemani[];
 }> {
   try {
-    if (canliFirebaseAktifMi()) {
-      const fbKatilimcilar = await koleksiyonGetir<OrtakSepetKatilimci>('ortak_sepet_katilimcilari');
-      const fbElemanlar = await koleksiyonGetir<OrtakSepetElemani>('ortak_sepet_elemanlari');
-      
-      const filtrelenmisKat = fbKatilimcilar.filter(k => k.ortak_sepet_kimligi === sepetKimligi);
-      const filtrelenmisEl = fbElemanlar.filter(e => e.ortak_sepet_kimligi === sepetKimligi);
+    const filtrelenmisKat = await mariaDbSorgula<OrtakSepetKatilimci>('ortak_sepet_katilimcilari', {
+      alan: 'ortak_sepet_kimligi',
+      deger: sepetKimligi,
+      maks: 100
+    });
+    const filtrelenmisEl = await mariaDbSorgula<OrtakSepetElemani>('ortak_sepet_elemanlari', {
+      alan: 'ortak_sepet_kimligi',
+      deger: sepetKimligi,
+      maks: 100
+    });
 
-      if (filtrelenmisKat.length > 0 || filtrelenmisEl.length > 0) {
-        return {
-          katilimcilar: filtrelenmisKat,
-          elemanlar: filtrelenmisEl
-        };
-      }
+    if (filtrelenmisKat.length > 0 || filtrelenmisEl.length > 0) {
+      return {
+        katilimcilar: filtrelenmisKat,
+        elemanlar: filtrelenmisEl
+      };
     }
 
     const depo = yerelOrtakSepetVerisi();
@@ -167,9 +171,7 @@ export async function ortakSepeteYemekEklemeIslemi(
     depo.elemanlar.push(eleman);
     yerelOrtakSepetKaydet(depo);
 
-    if (canliFirebaseAktifMi()) {
-      await belgeKaydet('ortak_sepet_elemanlari', eleman.kimlik, eleman);
-    }
+    await mariaDbBelgeKaydet('ortak_sepet_elemanlari', eleman.kimlik, eleman);
 
     return true;
   } catch (hata) {
@@ -184,9 +186,7 @@ export async function ortakSepettenYemekSilmeIslemi(elemanKimligi: string): Prom
     depo.elemanlar = depo.elemanlar.filter(e => e.kimlik !== elemanKimligi);
     yerelOrtakSepetKaydet(depo);
 
-    if (canliFirebaseAktifMi()) {
-      await belgeSil('ortak_sepet_elemanlari', elemanKimligi);
-    }
+    await mariaDbBelgeSil('ortak_sepet_elemanlari', elemanKimligi);
 
     return true;
   } catch (hata) {

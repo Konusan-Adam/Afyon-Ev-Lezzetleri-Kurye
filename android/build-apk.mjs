@@ -138,20 +138,11 @@ async function anaDerleme() {
   const zilDosyalari = hazirZilSesleriniOlustur([RES_RAW_DIZIN, PUBLIC_SESLER_DIZIN]);
 
   const surumMeta = surumBilgisiniHesapla();
-  const firebaseCfgYolu = path.join(KOK_DIZIN, 'firebase-applet-config.json');
-  let firebaseMeta = {};
-  if (fs.existsSync(firebaseCfgYolu)) {
-    try {
-      const fb = JSON.parse(fs.readFileSync(firebaseCfgYolu, 'utf8'));
-      firebaseMeta = {
-        firebaseProjectId: fb.projectId || '',
-        firebaseApiKey: fb.apiKey || '',
-        firestoreDatabaseId: fb.firestoreDatabaseId || '(default)'
-      };
-    } catch {
-      // Yoksay
-    }
-  }
+  const phpApiKey = (
+    process.env.PHP_API_GIZLI_ANAHTARI ||
+    process.env.VITE_PHP_API_GIZLI_ANAHTARI ||
+    ''
+  ).trim();
 
   const apkMetaIcerik = {
     appName: UYGULAMA_ADI,
@@ -161,7 +152,7 @@ async function anaDerleme() {
     versionCode: surumMeta.versionCode,
     builtAt: surumMeta.builtAt,
     builtTimestamp: surumMeta.builtTimestamp,
-    ...firebaseMeta
+    ...(phpApiKey ? { phpApiKey } : {})
   };
 
   const githubRepo = (
