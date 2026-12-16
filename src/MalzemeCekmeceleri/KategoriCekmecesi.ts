@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { KategoriTipi } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { CANLI_POLLING_MS, mariaDbKoleksiyonDinle } from '@/src/veritabani/MariaDbIstemcisi';
 
 export const useKategoriler = () => {
   const [kategoriler, setKategoriler] = useState<KategoriTipi[]>([]);
@@ -22,11 +22,18 @@ export const useKategoriler = () => {
       return tekiller.sort((a, b) => (a.sira ?? 0) - (b.sira ?? 0));
     };
 
-    const dinlemeDurdur = koleksiyonuCanliDinle<KategoriTipi>('kategoriler', (guncelFb) => {
-      if (!aktif) return;
-      setKategoriler(veriSirala(guncelFb || []));
-      setYukleniyor(false);
-    });
+    const dinlemeDurdur = mariaDbKoleksiyonDinle<KategoriTipi>(
+      'kategoriler',
+      (guncelVeri) => {
+        if (!aktif) return;
+        setKategoriler(veriSirala(guncelVeri || []));
+        setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
+    );
 
     return () => {
       aktif = false;

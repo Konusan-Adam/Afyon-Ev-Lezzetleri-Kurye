@@ -1,4 +1,4 @@
-// Canlı Firebase tabanlı yardımcı türler ve boş varsayılanlar (Statik test verisi içermez)
+// Canlı MariaDB tabanlı yardımcı türler ve boş varsayılanlar (Statik test verisi içermez)
 
 export const TEST_MUTFAKLARI: any[] = [];
 export const TEST_YEMEKLERI: any[] = [];

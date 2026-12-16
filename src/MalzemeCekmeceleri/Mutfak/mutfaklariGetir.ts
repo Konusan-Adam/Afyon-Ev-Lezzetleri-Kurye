@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Mutfak } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbKoleksiyonDinle,
+  mariaDbKoleksiyonGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export function mutfakOnayliMi(m: any): boolean {
   if (!m) return false;
@@ -22,17 +26,26 @@ export function mutfaklariGetir() {
     async function getir() {
       setYukleniyor(true);
       try {
-        const fbMutfaklar = await koleksiyonGetir<Mutfak>('mutfaklar');
+        const gelenMutfaklar = await mariaDbKoleksiyonGetir<Mutfak>('mutfaklar', 200, {
+          yetkiliMi: false
+        });
         if (!iptal) {
-          setMutfaklar(fbMutfaklar.filter(mutfakOnayliMi));
+          setMutfaklar(gelenMutfaklar.filter(mutfakOnayliMi));
           setYukleniyor(false);
         }
 
-        dinlemeDurdur = koleksiyonuCanliDinle<Mutfak>('mutfaklar', (guncelMutfaklar) => {
-          if (!iptal && guncelMutfaklar) {
-            setMutfaklar(guncelMutfaklar.filter(mutfakOnayliMi));
-          }
-        });
+        dinlemeDurdur = mariaDbKoleksiyonDinle<Mutfak>(
+          'mutfaklar',
+          (guncelMutfaklar) => {
+            if (!iptal && guncelMutfaklar) {
+              setMutfaklar(guncelMutfaklar.filter(mutfakOnayliMi));
+            }
+          },
+          200,
+          CANLI_POLLING_MS,
+          undefined,
+          { yetkiliMi: false }
+        );
       } catch (err: any) {
         if (!iptal) {
           console.error('MariaDB mutfak çekme hatası:', err);

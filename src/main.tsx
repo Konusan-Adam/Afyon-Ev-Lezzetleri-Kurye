@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-// Canli mod: Baslangic tohumlamasi kapali, veriler dogrudan Firestore'dan yonetilir.
+// Canli mod: Baslangic tohumlamasi kapali, veriler dogrudan MariaDB PHP API uzerinden yonetilir.
 
 import { geriTusuKorumasiniBaslat } from './MalzemeCekmeceleri/GeriTusuKorumasi';
 import { arkaPlanCanliTutucuBaslat } from './MalzemeCekmeceleri/ArkaPlanCanliTutucu';

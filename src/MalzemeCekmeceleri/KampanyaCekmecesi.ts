@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { AnaAfisOgesi } from '@/src/veritabani/GercekVeriYardimcisi';
-import { koleksiyonuCanliDinle, belgeKaydet } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export const VARSAYILAN_MOBIL_KAMPANYALAR: AnaAfisOgesi[] = [];
 
@@ -10,11 +14,18 @@ export const useKampanyalar = () => {
 
   useEffect(() => {
     let aktif = true;
-    const dinlemeDurdur = koleksiyonuCanliDinle<AnaAfisOgesi>('kampanyalar', (guncelFb) => {
-      if (!aktif) return;
-      setKampanyalar((guncelFb || []).filter((k) => k.aktif_mi !== false && k.aktif !== false));
-      setYukleniyor(false);
-    });
+    const dinlemeDurdur = mariaDbKoleksiyonDinle<AnaAfisOgesi>(
+      'kampanyalar',
+      (guncelVeri) => {
+        if (!aktif) return;
+        setKampanyalar((guncelVeri || []).filter((k) => k.aktif_mi !== false && k.aktif !== false));
+        setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
+    );
 
     return () => {
       aktif = false;
@@ -25,7 +36,7 @@ export const useKampanyalar = () => {
   const kampanyalariKaydet = async (yeniListe: AnaAfisOgesi[]): Promise<boolean> => {
     try {
       for (const kampanya of yeniListe) {
-        await belgeKaydet('kampanyalar', kampanya.id, kampanya);
+        await mariaDbBelgeKaydet('kampanyalar', kampanya.id, kampanya);
       }
       return true;
     } catch (e) {

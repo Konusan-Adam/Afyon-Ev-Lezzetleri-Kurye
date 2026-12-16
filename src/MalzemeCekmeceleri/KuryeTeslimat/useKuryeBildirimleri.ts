@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
+import { CANLI_POLLING_MS, mariaDbAktifSiparislerDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeZiliCal, kuryeZiliSustur } from './KuryeZilServisi';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
@@ -74,11 +74,13 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
 
     let abonelikDurdur = () => {};
     if (!paylasimliListeAktif) {
-      abonelikDurdur = mariaDbSorguDinle<any>(
-        'siparisler',
-        { alan: 'durum', deger: 'paketlendi', maks: 25 },
-        (liste) => {
-          if (!Array.isArray(liste)) return;
+      abonelikDurdur = mariaDbAktifSiparislerDinle<any>(
+        { koleksiyon: 'siparisler', kuryeId, maks: 40 },
+        (tumAktif) => {
+          if (!Array.isArray(tumAktif)) return;
+          const liste = tumAktif.filter(
+            (s) => String(s?.durum || '').toLowerCase() === 'paketlendi'
+          );
 
           if (ilkYukleme.current) {
             liste.forEach((s) => {

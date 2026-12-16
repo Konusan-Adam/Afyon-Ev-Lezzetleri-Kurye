@@ -27,12 +27,40 @@ function baglantiDurumuYayinla(basarili: boolean, hataMesaji: string = ''): void
   }
 }
 
-export interface MariaDbSorguSecenekleri {
+export interface MariaDbIstekSecenekleri {
+  /** Mutfak, Kurye, Şube ve Admin isteklerinde true (X-Api-Key gönderir); Müşteri Ana Vitrini için false (X-Api-Key göndermez). */
+  yetkiliMi?: boolean;
+}
+
+export interface MariaDbSorguSecenekleri extends MariaDbIstekSecenekleri {
   alan?: string;
   deger?: any;
   degerler?: any[];
   belge_idleri?: string[];
   maks?: number;
+}
+
+export interface AktifSiparisSorguSecenekleri extends MariaDbIstekSecenekleri {
+  koleksiyon?: 'siparisler' | 'sube_siparisleri';
+  mutfakId?: string;
+  subeId?: string;
+  kuryeId?: string;
+  sonZaman?: string;
+  maks?: number;
+}
+
+export interface AktifSiparisSorguSonucu<T = any> {
+  basarili: boolean;
+  veriler: T[];
+  sonZaman?: string;
+  mesaj?: string;
+}
+
+export interface FcmTokenKayitGirdisi {
+  koleksiyon: 'mutfaklar' | 'gel_al_subeleri' | 'kullanicilar';
+  hedef_tablo: 'mutfaklar' | 'gel_al_subeleri' | 'kullanicilar';
+  hedef_id: string;
+  fcm_token: string;
 }
 
 export interface SubeStokKalemi {
@@ -50,16 +78,12 @@ function tanimsizAlanlariTemizle(deger: any): any {
   if (deger === null || deger === undefined) return deger;
   if (typeof deger !== 'object') return deger;
   if (deger instanceof Date) return deger.toISOString();
-  // Firestore serverTimestamp sentinel nesnelerini ISO zamana çevir
   if (typeof (deger as any).toDate === 'function') {
     try {
       return (deger as any).toDate().toISOString();
     } catch {
       return new Date().toISOString();
     }
-  }
-  if ((deger as any)._methodName === 'serverTimestamp') {
-    return new Date().toISOString();
   }
   if (Array.isArray(deger)) {
     return deger.map(tanimsizAlanlariTemizle).filter((v) => v !== undefined);
@@ -98,11 +122,28 @@ function degisimOlayiYayinla(koleksiyonAdi: string): void {
 
 const PHP_API_GIZLI_ANAHTARI =
   (typeof import.meta !== 'undefined' &&
-    ((import.meta as any).env?.PHP_API_GIZLI_ANAHTARI ||
-      (import.meta as any).env?.VITE_PHP_API_GIZLI_ANAHTARI)) ||
+    ((import.meta as any).env?.VITE_PHP_API_GIZLI_ANAHTARI ||
+      (import.meta as any).env?.PHP_API_GIZLI_ANAHTARI)) ||
   '5v2rJMA9-afyonevlezzetleri-5v2rJMA9';
 
-async function getIstek<T = any>(params: Record<string, string | number | undefined>): Promise<T | null> {
+function istekBasliklariOlustur(
+  yetkiliMi: boolean,
+  jsonIcerikMi: boolean = false
+): Record<string, string> {
+  const basliklar: Record<string, string> = {};
+  if (jsonIcerikMi) {
+    basliklar['Content-Type'] = 'application/json';
+  }
+  if (yetkiliMi && PHP_API_GIZLI_ANAHTARI) {
+    basliklar['X-Api-Key'] = PHP_API_GIZLI_ANAHTARI;
+  }
+  return basliklar;
+}
+
+async function getIstek<T = any>(
+  params: Record<string, string | number | undefined>,
+  yetkiliMi: boolean = true
+): Promise<T | null> {
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && String(v) !== '') {
@@ -115,9 +156,7 @@ async function getIstek<T = any>(params: Record<string, string | number | undefi
   try {
     const yanit = await fetch(`${MARIADB_API_TABAN_URL}?${query.toString()}`, {
       method: 'GET',
-      headers: {
-        'X-Api-Key': PHP_API_GIZLI_ANAHTARI
-      },
+      headers: istekBasliklariOlustur(yetkiliMi, false),
       signal: kontrolcu.signal
     });
     if (!yanit.ok) {
@@ -132,7 +171,7 @@ async function getIstek<T = any>(params: Record<string, string | number | undefi
     }
     return veri;
   } catch (hata) {
-    console.warn(`MariaDB GET (${params.islem}) hatası:`, hata);
+    console.warn(`PHP API GET (${params.islem}) hatası:`, hata);
     baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
     return null;
   } finally {
@@ -140,17 +179,18 @@ async function getIstek<T = any>(params: Record<string, string | number | undefi
   }
 }
 
-async function postIstek<T = any>(islem: string, govde: Record<string, any>): Promise<T | null> {
+async function postIstek<T = any>(
+  islem: string,
+  govde: Record<string, any>,
+  yetkiliMi: boolean = true
+): Promise<T | null> {
   const kontrolcu = new AbortController();
   const zamanlayici = setTimeout(() => kontrolcu.abort(), API_ZAMAN_ASIMI_MS);
 
   try {
     const yanit = await fetch(`${MARIADB_API_TABAN_URL}?islem=${encodeURIComponent(islem)}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Api-Key': PHP_API_GIZLI_ANAHTARI
-      },
+      headers: istekBasliklariOlustur(yetkiliMi, true),
       body: JSON.stringify(tanimsizAlanlariTemizle(govde)),
       signal: kontrolcu.signal
     });
@@ -166,7 +206,7 @@ async function postIstek<T = any>(islem: string, govde: Record<string, any>): Pr
     }
     return veri;
   } catch (hata) {
-    console.warn(`MariaDB POST (${islem}) hatası:`, hata);
+    console.warn(`PHP API POST (${islem}) hatası:`, hata);
     baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
     return null;
   } finally {
@@ -174,20 +214,25 @@ async function postIstek<T = any>(islem: string, govde: Record<string, any>): Pr
   }
 }
 
-export async function mariaDbSaglikKontrolEt(): Promise<boolean> {
-  const sonuc = await getIstek<{ durum?: string }>({ islem: 'saglik' });
+export async function mariaDbSaglikKontrolEt(yetkiliMi: boolean = true): Promise<boolean> {
+  const sonuc = await getIstek<{ durum?: string }>({ islem: 'saglik' }, yetkiliMi);
   return sonuc?.durum === 'basarili';
 }
 
 export async function mariaDbKoleksiyonGetir<T = any>(
   koleksiyonAdi: string,
-  maks: number = 200
+  maks: number = 200,
+  secenekler?: MariaDbIstekSecenekleri
 ): Promise<T[]> {
-  const sonuc = await getIstek<{ durum?: string; veriler?: any[] }>({
-    islem: 'koleksiyon_getir',
-    koleksiyon: koleksiyonAdi,
-    maks: Math.max(1, maks)
-  });
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
+  const sonuc = await getIstek<{ durum?: string; veriler?: any[] }>(
+    {
+      islem: 'koleksiyon_getir',
+      koleksiyon: koleksiyonAdi,
+      maks: Math.max(1, maks)
+    },
+    yetkiliMi
+  );
   if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
     return [];
   }
@@ -196,14 +241,19 @@ export async function mariaDbKoleksiyonGetir<T = any>(
 
 export async function mariaDbBelgeGetir<T = any>(
   koleksiyonAdi: string,
-  belgeId: string
+  belgeId: string,
+  secenekler?: MariaDbIstekSecenekleri
 ): Promise<T | null> {
   if (!belgeId) return null;
-  const sonuc = await getIstek<{ durum?: string; veri?: any }>({
-    islem: 'belge_getir',
-    koleksiyon: koleksiyonAdi,
-    belge_id: belgeId
-  });
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
+  const sonuc = await getIstek<{ durum?: string; veri?: any }>(
+    {
+      islem: 'belge_getir',
+      koleksiyon: koleksiyonAdi,
+      belge_id: belgeId
+    },
+    yetkiliMi
+  );
   if (sonuc?.durum !== 'basarili' || !sonuc.veri) {
     return null;
   }
@@ -214,6 +264,7 @@ export async function mariaDbSorgula<T = any>(
   koleksiyonAdi: string,
   secenekler: MariaDbSorguSecenekleri
 ): Promise<T[]> {
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
   const govde: Record<string, any> = {
     koleksiyon: koleksiyonAdi,
     maks: Math.max(1, Number(secenekler.maks) || 100)
@@ -228,10 +279,10 @@ export async function mariaDbSorgula<T = any>(
     govde.alan = secenekler.alan;
     govde.deger = secenekler.deger;
   } else {
-    return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, govde.maks);
+    return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, govde.maks, { yetkiliMi });
   }
 
-  const sonuc = await postIstek<{ durum?: string; veriler?: any[] }>('sorgula', govde);
+  const sonuc = await postIstek<{ durum?: string; veriler?: any[] }>('sorgula', govde, yetkiliMi);
   if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
     return [];
   }
@@ -242,16 +293,22 @@ export async function mariaDbBelgeKaydet(
   koleksiyonAdi: string,
   belgeId: string,
   veri: Record<string, any>,
-  merge: boolean = true
+  merge: boolean = true,
+  secenekler?: MariaDbIstekSecenekleri
 ): Promise<boolean> {
   if (!belgeId) return false;
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
   const temizVeri = tanimsizAlanlariTemizle({ ...veri, id: veri?.id || belgeId });
-  const sonuc = await postIstek<{ durum?: string; id?: string }>('belge_kaydet', {
-    koleksiyon: koleksiyonAdi,
-    belge_id: belgeId,
-    veri: temizVeri,
-    merge
-  });
+  const sonuc = await postIstek<{ durum?: string; id?: string }>(
+    'belge_kaydet',
+    {
+      koleksiyon: koleksiyonAdi,
+      belge_id: belgeId,
+      veri: temizVeri,
+      merge
+    },
+    yetkiliMi
+  );
   const basarili = sonuc?.durum === 'basarili';
   if (basarili) {
     degisimOlayiYayinla(koleksiyonAdi);
@@ -261,13 +318,19 @@ export async function mariaDbBelgeKaydet(
 
 export async function mariaDbBelgeEkle(
   koleksiyonAdi: string,
-  veri: Record<string, any>
+  veri: Record<string, any>,
+  secenekler?: MariaDbIstekSecenekleri
 ): Promise<string | null> {
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
   const temizVeri = tanimsizAlanlariTemizle(veri);
-  const sonuc = await postIstek<{ durum?: string; id?: string }>('belge_ekle', {
-    koleksiyon: koleksiyonAdi,
-    veri: temizVeri
-  });
+  const sonuc = await postIstek<{ durum?: string; id?: string }>(
+    'belge_ekle',
+    {
+      koleksiyon: koleksiyonAdi,
+      veri: temizVeri
+    },
+    yetkiliMi
+  );
   if (sonuc?.durum === 'basarili' && sonuc.id) {
     degisimOlayiYayinla(koleksiyonAdi);
     return String(sonuc.id);
@@ -277,18 +340,204 @@ export async function mariaDbBelgeEkle(
 
 export async function mariaDbBelgeSil(
   koleksiyonAdi: string,
-  belgeId: string
+  belgeId: string,
+  secenekler?: MariaDbIstekSecenekleri
 ): Promise<boolean> {
   if (!belgeId) return false;
-  const sonuc = await postIstek<{ durum?: string }>('belge_sil', {
-    koleksiyon: koleksiyonAdi,
-    belge_id: belgeId
-  });
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
+  const sonuc = await postIstek<{ durum?: string }>(
+    'belge_sil',
+    {
+      koleksiyon: koleksiyonAdi,
+      belge_id: belgeId
+    },
+    yetkiliMi
+  );
   const basarili = sonuc?.durum === 'basarili';
   if (basarili) {
     degisimOlayiYayinla(koleksiyonAdi);
   }
   return basarili;
+}
+
+/**
+ * Stok kilitlemeli atomik sipariş oluşturma ucu (POST ?islem=siparis_olustur_atomik).
+ * Müşteri Ana Vitrini üzerinden çağrıldığında yetkiliMi = false (X-Api-Key gönderilmez).
+ */
+export async function mariaDbSiparisOlusturAtomik(
+  siparisVerisi: Record<string, any>,
+  secenekler?: MariaDbIstekSecenekleri
+): Promise<SubeStokIslemSonucu> {
+  const yetkiliMi = secenekler?.yetkiliMi ?? false;
+  const temizVeri = tanimsizAlanlariTemizle(siparisVerisi);
+  const kalemler = Array.isArray(temizVeri?.elemanlar)
+    ? temizVeri.elemanlar.map((k: any) => ({
+        yemek_id: String(k?.yemek_id || k?.urun_id || k?.id || '').trim(),
+        urun_id: String(k?.urun_id || k?.yemek_id || k?.id || '').trim(),
+        adet: Math.max(1, Number(k?.adet || k?.miktar || 1)),
+        birim_fiyat: Number(k?.birim_fiyat || k?.fiyat || 0),
+        baslik: k?.yemek_baslik || k?.baslik || k?.ad || ''
+      }))
+    : [];
+
+  const sonuc = await postIstek<{ durum?: string; mesaj?: string; id?: string; veri?: any }>(
+    'siparis_olustur_atomik',
+    {
+      ...temizVeri,
+      koleksiyon: 'siparisler',
+      belge_id: temizVeri?.id,
+      kalemler,
+      veri: temizVeri
+    },
+    yetkiliMi
+  );
+
+  if (sonuc?.durum === 'basarili') {
+    degisimOlayiYayinla('siparisler');
+    return { basarili: true, veri: sonuc.veri || sonuc };
+  }
+
+  return {
+    basarili: false,
+    mesaj: sonuc?.mesaj || sonBaglantiHatasi || 'Stok kilitlemeli sipariş oluşturulamadı.',
+    veri: sonuc
+  };
+}
+
+/**
+ * Mutfak, Şube ve Kurye kullanıcılarının FCM push token kaydı (POST ?islem=fcm_token_kaydet).
+ */
+export async function mariaDbFcmTokenKaydet(
+  girdi: FcmTokenKayitGirdisi
+): Promise<{ basarili: boolean; mesaj?: string }> {
+  if (!girdi.hedef_id || !girdi.fcm_token) {
+    return { basarili: false, mesaj: 'Hedef kimlik veya FCM token eksik.' };
+  }
+  const sonuc = await postIstek<{ durum?: string; mesaj?: string }>(
+    'fcm_token_kaydet',
+    {
+      koleksiyon: girdi.koleksiyon,
+      hedef_tablo: girdi.hedef_tablo,
+      hedef_id: girdi.hedef_id,
+      fcm_token: girdi.fcm_token
+    },
+    true
+  );
+
+  if (sonuc?.durum === 'basarili') {
+    return { basarili: true, mesaj: sonuc.mesaj };
+  }
+  return {
+    basarili: false,
+    mesaj: sonuc?.mesaj || sonBaglantiHatasi || 'FCM token sunucuya kaydedilemedi.'
+  };
+}
+
+function aktifSiparisKaydiKoleksiyonaUygunMu(
+  kayit: any,
+  istenenKoleksiyon?: 'siparisler' | 'sube_siparisleri'
+): boolean {
+  if (!kayit || !istenenKoleksiyon) return true;
+  const kaynak = String(kayit.kaynak_koleksiyon || kayit.koleksiyon || kayit.tablo || '')
+    .trim()
+    .toLowerCase();
+  if (kaynak === 'siparisler' || kaynak === 'sube_siparisleri') {
+    return kaynak === istenenKoleksiyon;
+  }
+  if (istenenKoleksiyon === 'sube_siparisleri') {
+    return Boolean(kayit.sube_id || kayit.sube_adi);
+  }
+  return !kayit.sube_id;
+}
+
+function kayitZamaniniCikar(kayitlar: any[]): string | undefined {
+  let enYeni: string | undefined;
+  for (const k of kayitlar) {
+    const aday =
+      k?.guncellenme_zamani ||
+      k?.updated_at ||
+      k?.son_guncelleme ||
+      k?.olusturulma_tarihi ||
+      k?.olusturma_tarihi;
+    if (typeof aday === 'string' && aday.trim() !== '') {
+      const temiz = aday.trim();
+      if (!enYeni || temiz > enYeni) {
+        enYeni = temiz;
+      }
+    }
+  }
+  return enYeni;
+}
+
+/**
+ * Yüksek performanslı aktif sipariş sorgulama ucu (GET ?islem=aktif_siparisler_getir).
+ * Tüm tabloyu çekmek yerine yalnızca aktif/değişen siparişleri (son_zaman ile) getirir.
+ */
+export async function mariaDbAktifSiparislerGetir<T = any>(
+  secenekler: AktifSiparisSorguSecenekleri = {}
+): Promise<AktifSiparisSorguSonucu<T>> {
+  const yetkiliMi = secenekler.yetkiliMi !== false;
+  const sonuc = await getIstek<{
+    durum?: string;
+    mesaj?: string;
+    veriler?: any[];
+    siparisler?: any[];
+    sube_siparisleri?: any[];
+    data?: any[];
+    son_zaman?: string;
+    sunucu_zamani?: string;
+  }>(
+    {
+      islem: 'aktif_siparisler_getir',
+      koleksiyon: secenekler.koleksiyon,
+      mutfak_id: secenekler.mutfakId,
+      sube_id: secenekler.subeId,
+      kurye_id: secenekler.kuryeId,
+      son_zaman: secenekler.sonZaman,
+      maks: Math.max(1, Number(secenekler.maks) || 80)
+    },
+    yetkiliMi
+  );
+
+  if (!sonuc || sonuc.durum !== 'basarili') {
+    return {
+      basarili: false,
+      veriler: [],
+      mesaj: sonuc?.mesaj || sonBaglantiHatasi || 'Aktif siparişler alınamadı.'
+    };
+  }
+
+  let hamListe: any[] = [];
+  if (secenekler.koleksiyon === 'sube_siparisleri' && Array.isArray(sonuc.sube_siparisleri)) {
+    hamListe = sonuc.sube_siparisleri;
+  } else if (secenekler.koleksiyon === 'siparisler' && Array.isArray(sonuc.siparisler)) {
+    hamListe = sonuc.siparisler;
+  } else if (Array.isArray(sonuc.veriler)) {
+    hamListe = sonuc.veriler.filter((v) =>
+      aktifSiparisKaydiKoleksiyonaUygunMu(v, secenekler.koleksiyon)
+    );
+  } else if (Array.isArray(sonuc.siparisler)) {
+    hamListe = sonuc.siparisler.filter((v) =>
+      aktifSiparisKaydiKoleksiyonaUygunMu(v, secenekler.koleksiyon)
+    );
+  } else if (Array.isArray(sonuc.data)) {
+    hamListe = sonuc.data.filter((v) =>
+      aktifSiparisKaydiKoleksiyonaUygunMu(v, secenekler.koleksiyon)
+    );
+  }
+
+  const normalizeVeriler = hamListe.map((v) => belgeNormalizeEt<T>(v));
+  const sonZaman =
+    sonuc.son_zaman ||
+    sonuc.sunucu_zamani ||
+    kayitZamaniniCikar(normalizeVeriler) ||
+    secenekler.sonZaman;
+
+  return {
+    basarili: true,
+    veriler: normalizeVeriler,
+    sonZaman
+  };
 }
 
 export async function mariaDbSubeStokDus(
@@ -302,10 +551,14 @@ export async function mariaDbSubeStokDus(
     return { basarili: false, mesaj: 'Stok düşümü için geçerli ürün kalemi bulunamadı.' };
   }
 
-  const sonuc = await postIstek<{ durum?: string; mesaj?: string }>('sube_stok_dus', {
-    koleksiyon: 'sube_stoklari',
-    kalemler: temizKalemler
-  });
+  const sonuc = await postIstek<{ durum?: string; mesaj?: string }>(
+    'sube_stok_dus',
+    {
+      koleksiyon: 'sube_stoklari',
+      kalemler: temizKalemler
+    },
+    true
+  );
 
   if (sonuc?.durum === 'basarili') {
     degisimOlayiYayinla('sube_stoklari');
@@ -329,10 +582,14 @@ export async function mariaDbSubeStokIadeEt(
     return { basarili: false, mesaj: 'Stok iadesi için geçerli ürün kalemi bulunamadı.' };
   }
 
-  const sonuc = await postIstek<{ durum?: string; mesaj?: string }>('sube_stok_iade', {
-    koleksiyon: 'sube_stoklari',
-    kalemler: temizKalemler
-  });
+  const sonuc = await postIstek<{ durum?: string; mesaj?: string }>(
+    'sube_stok_iade',
+    {
+      koleksiyon: 'sube_stoklari',
+      kalemler: temizKalemler
+    },
+    true
+  );
 
   if (sonuc?.durum === 'basarili') {
     degisimOlayiYayinla('sube_stoklari');
@@ -355,10 +612,14 @@ export async function mariaDbTopluAktar(
 
   if (duzBelgeler.length === 0) return true;
 
-  const sonuc = await postIstek<{ durum?: string }>('toplu_aktar', {
-    koleksiyon: koleksiyonAdi,
-    belgeler: duzBelgeler
-  });
+  const sonuc = await postIstek<{ durum?: string }>(
+    'toplu_aktar',
+    {
+      koleksiyon: koleksiyonAdi,
+      belgeler: duzBelgeler
+    },
+    true
+  );
   const basarili = sonuc?.durum === 'basarili';
   if (basarili) {
     degisimOlayiYayinla(koleksiyonAdi);
@@ -366,15 +627,16 @@ export async function mariaDbTopluAktar(
   return basarili;
 }
 
-function sekmeGizliMi(): boolean {
+function gorunurDurumGizliMi(): boolean {
   if (typeof document === 'undefined') return false;
   return Boolean(document.hidden || document.visibilityState === 'hidden');
 }
 
-function gorunurPollingBaslat(
+function pollingBaslat(
   koleksiyonAdi: string,
   cekVeUygula: () => Promise<void>,
-  aralikMs: number = VARSAYILAN_POLLING_MS
+  aralikMs: number = VARSAYILAN_POLLING_MS,
+  arkaPlandaDevamEt: boolean = false
 ): () => void {
   let aktif = true;
   let calisiyor = false;
@@ -386,7 +648,7 @@ function gorunurPollingBaslat(
 
   const calistir = async () => {
     if (!aktif || calisiyor) return;
-    if (sekmeGizliMi()) {
+    if (!arkaPlandaDevamEt && gorunurDurumGizliMi()) {
       gizliykenBekleyenYenileme = true;
       return;
     }
@@ -399,14 +661,14 @@ function gorunurPollingBaslat(
     }
   };
 
-  if (!sekmeGizliMi()) {
+  if (arkaPlandaDevamEt || !gorunurDurumGizliMi()) {
     calistir();
   } else {
     gizliykenBekleyenYenileme = true;
   }
 
   const zamanlayici = setInterval(() => {
-    if (sekmeGizliMi()) {
+    if (!arkaPlandaDevamEt && gorunurDurumGizliMi()) {
       gizliykenBekleyenYenileme = true;
       return;
     }
@@ -416,7 +678,7 @@ function gorunurPollingBaslat(
   const degisimDinle = (olay: Event) => {
     const detay = (olay as CustomEvent<{ koleksiyon?: string }>).detail;
     if (!detay?.koleksiyon || detay.koleksiyon === koleksiyonAdi) {
-      if (sekmeGizliMi()) {
+      if (!arkaPlandaDevamEt && gorunurDurumGizliMi()) {
         gizliykenBekleyenYenileme = true;
         return;
       }
@@ -425,7 +687,7 @@ function gorunurPollingBaslat(
   };
 
   const gorunurlukDinle = () => {
-    if (!sekmeGizliMi() && (gizliykenBekleyenYenileme || aktif)) {
+    if (!gorunurDurumGizliMi() && (gizliykenBekleyenYenileme || aktif)) {
       calistir();
     }
   };
@@ -433,7 +695,7 @@ function gorunurPollingBaslat(
   if (typeof window !== 'undefined') {
     window.addEventListener(MARIADB_DEGISIM_OLAYI, degisimDinle);
   }
-  if (typeof document !== 'undefined') {
+  if (!arkaPlandaDevamEt && typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', gorunurlukDinle);
   }
 
@@ -443,10 +705,82 @@ function gorunurPollingBaslat(
     if (typeof window !== 'undefined') {
       window.removeEventListener(MARIADB_DEGISIM_OLAYI, degisimDinle);
     }
-    if (typeof document !== 'undefined') {
+    if (!arkaPlandaDevamEt && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', gorunurlukDinle);
     }
   };
+}
+
+/**
+ * Aktif siparişleri `islem=aktif_siparisler_getir` ve `son_zaman` parametresi ile arka planda da kesintisiz dinler.
+ */
+export function mariaDbAktifSiparislerDinle<T = any>(
+  secenekler: AktifSiparisSorguSecenekleri,
+  geriCagirim: (veriler: T[]) => void,
+  aralikMs: number = CANLI_POLLING_MS,
+  hataGeriCagirim?: (mesaj: string) => void
+): () => void {
+  const kayitHaritasi = new Map<string, any>();
+  let sonZaman = secenekler.sonZaman;
+  let ilkYanitAlindi = false;
+  const hedefKoleksiyon = secenekler.koleksiyon || 'siparisler';
+
+  return pollingBaslat(
+    hedefKoleksiyon,
+    async () => {
+      const sonuc = await mariaDbAktifSiparislerGetir<T>({
+        ...secenekler,
+        sonZaman
+      });
+
+      if (!sonuc.basarili) {
+        if (hataGeriCagirim) {
+          hataGeriCagirim(
+            sonuc.mesaj || sonBaglantiHatasi || 'Aktif siparişler sunucudan yüklenemedi.'
+          );
+        }
+        return;
+      }
+
+      for (const kayit of sonuc.veriler as any[]) {
+        const anahtar = String(kayit?.id || kayit?.siparis_kodu || kayit?.siparisKodu || '').trim();
+        if (!anahtar) continue;
+        const onceki = kayitHaritasi.get(anahtar) || {};
+        kayitHaritasi.set(anahtar, { ...onceki, ...kayit });
+      }
+
+      if (sonuc.sonZaman) {
+        sonZaman = sonuc.sonZaman;
+      }
+
+      if (ilkYanitAlindi && sonuc.veriler.length === 0) {
+        return;
+      }
+      ilkYanitAlindi = true;
+
+      const birlesikListe = Array.from(kayitHaritasi.values()) as T[];
+      geriCagirim(birlesikListe);
+
+      // Kapanan siparişleri bir sonraki döngüde haritadan temizle
+      for (const [anahtar, kayit] of kayitHaritasi.entries()) {
+        const durum = String(kayit?.durum || '').toLowerCase();
+        const asama = String(kayit?.asama || '').toLowerCase();
+        if (
+          durum === 'teslim_edildi' ||
+          durum === 'iptal' ||
+          durum === 'iptal_edildi' ||
+          durum === 'reddedildi' ||
+          asama === 'teslim_edildi' ||
+          asama === 'iptal' ||
+          asama === 'iptal_edildi'
+        ) {
+          kayitHaritasi.delete(anahtar);
+        }
+      }
+    },
+    aralikMs,
+    true
+  );
 }
 
 export function mariaDbKoleksiyonDinle<T = any>(
@@ -454,16 +788,21 @@ export function mariaDbKoleksiyonDinle<T = any>(
   geriCagirim: (veriler: T[]) => void,
   maks: number = 200,
   aralikMs: number = VARSAYILAN_POLLING_MS,
-  hataGeriCagirim?: (mesaj: string) => void
+  hataGeriCagirim?: (mesaj: string) => void,
+  secenekler?: MariaDbIstekSecenekleri & { arkaPlandaDevamEt?: boolean }
 ): () => void {
-  return gorunurPollingBaslat(
+  const yetkiliMi = secenekler?.yetkiliMi !== false;
+  return pollingBaslat(
     koleksiyonAdi,
     async () => {
-      const sonuc = await getIstek<{ durum?: string; veriler?: any[]; mesaj?: string }>({
-        islem: 'koleksiyon_getir',
-        koleksiyon: koleksiyonAdi,
-        maks: Math.max(1, maks)
-      });
+      const sonuc = await getIstek<{ durum?: string; veriler?: any[]; mesaj?: string }>(
+        {
+          islem: 'koleksiyon_getir',
+          koleksiyon: koleksiyonAdi,
+          maks: Math.max(1, maks)
+        },
+        yetkiliMi
+      );
       if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
         if (hataGeriCagirim) {
           hataGeriCagirim(
@@ -474,23 +813,25 @@ export function mariaDbKoleksiyonDinle<T = any>(
       }
       geriCagirim(sonuc.veriler.map((v) => belgeNormalizeEt<T>(v)));
     },
-    aralikMs
+    aralikMs,
+    Boolean(secenekler?.arkaPlandaDevamEt)
   );
 }
 
 export function mariaDbSorguDinle<T = any>(
   koleksiyonAdi: string,
-  secenekler: MariaDbSorguSecenekleri,
+  secenekler: MariaDbSorguSecenekleri & { arkaPlandaDevamEt?: boolean },
   geriCagirim: (veriler: T[]) => void,
   aralikMs: number = VARSAYILAN_POLLING_MS
 ): () => void {
-  return gorunurPollingBaslat(
+  return pollingBaslat(
     koleksiyonAdi,
     async () => {
       const veriler = await mariaDbSorgula<T>(koleksiyonAdi, secenekler);
       geriCagirim(veriler);
     },
-    aralikMs
+    aralikMs,
+    Boolean(secenekler?.arkaPlandaDevamEt)
   );
 }
 
@@ -498,15 +839,17 @@ export function mariaDbBelgeDinle<T = any>(
   koleksiyonAdi: string,
   belgeId: string,
   geriCagirim: (veri: T | null) => void,
-  aralikMs: number = VARSAYILAN_POLLING_MS
+  aralikMs: number = VARSAYILAN_POLLING_MS,
+  secenekler?: MariaDbIstekSecenekleri & { arkaPlandaDevamEt?: boolean }
 ): () => void {
   if (!belgeId) return () => {};
-  return gorunurPollingBaslat(
+  return pollingBaslat(
     koleksiyonAdi,
     async () => {
-      const veri = await mariaDbBelgeGetir<T>(koleksiyonAdi, belgeId);
+      const veri = await mariaDbBelgeGetir<T>(koleksiyonAdi, belgeId, secenekler);
       geriCagirim(veri);
     },
-    aralikMs
+    aralikMs,
+    Boolean(secenekler?.arkaPlandaDevamEt)
   );
 }

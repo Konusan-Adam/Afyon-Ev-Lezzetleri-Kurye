@@ -47,7 +47,9 @@ export const useAdminKuponu = () => {
       localStorage.setItem(KUPON_ANAHTARI, JSON.stringify(birlestirilmis));
     };
 
-    const dinlemeDurdur = mariaDbBelgeDinle<any>('sistem_ayarlari', 'kupon_ayari', uygula, 30000);
+    const dinlemeDurdur = mariaDbBelgeDinle<any>('sistem_ayarlari', 'kupon_ayari', uygula, 30000, {
+      yetkiliMi: false
+    });
 
     return () => {
       aktif = false;

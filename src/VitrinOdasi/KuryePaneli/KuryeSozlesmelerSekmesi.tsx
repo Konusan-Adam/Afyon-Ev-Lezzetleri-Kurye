@@ -235,7 +235,7 @@ export const KuryeSozlesmelerSekmesi: React.FC<KuryeSozlesmelerSekmesiProps> = (
         )}
       </div>
 
-      {/* Canlı Firestore Kurye Sözleşmeleri Listesi */}
+      {/* Canlı MariaDB Kurye Sözleşmeleri Listesi */}
       <div className="space-y-3">
         <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-300/80 px-1">
           Aktif Kurye Sözleşmeleri ({dinamikSozlesmeler.length})

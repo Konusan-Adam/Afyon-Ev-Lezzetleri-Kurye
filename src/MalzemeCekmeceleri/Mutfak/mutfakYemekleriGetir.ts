@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Yemek } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
 
 function mutfakIdEslesiyorMu(yemekMutfakId?: string, hedefMutfakId?: string): boolean {
   if (!yemekMutfakId || !hedefMutfakId) return false;
@@ -28,9 +28,11 @@ export function mutfakYemekleriGetir(mutfakId?: string) {
       let tumYemekler: Yemek[] = [];
 
       try {
-        const fbYemekler = await koleksiyonGetir<Yemek>('yemekler');
-        if (fbYemekler && fbYemekler.length > 0) {
-          tumYemekler = fbYemekler;
+        const gelenYemekler = await mariaDbKoleksiyonGetir<Yemek>('yemekler', 200, {
+          yetkiliMi: false
+        });
+        if (gelenYemekler && gelenYemekler.length > 0) {
+          tumYemekler = gelenYemekler;
         }
       } catch (err: any) {
         console.warn('MariaDB mutfak yemekleri getirme uyarısı:', err);

@@ -1,4 +1,4 @@
-import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface YedeklemeAyarlari {
   hedefUrl: string;
@@ -66,7 +66,7 @@ export const tumVeritabaniPaketiniOlustur = async () => {
   const ozet: Record<string, number> = {};
 
   for (const kol of koleksiyonlar) {
-    const veriler = await koleksiyonGetir<any>(kol);
+    const veriler = await mariaDbKoleksiyonGetir<any>(kol);
     paket[kol] = veriler || [];
     ozet[kol] = (veriler || []).length;
   }

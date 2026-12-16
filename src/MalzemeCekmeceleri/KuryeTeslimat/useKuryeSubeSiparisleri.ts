@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CANLI_POLLING_MS,
+  mariaDbAktifSiparislerDinle,
   mariaDbSorguDinle,
   mariaDbSorgula
 } from '@/src/veritabani/MariaDbIstemcisi';
@@ -32,7 +33,7 @@ export const useKuryeSubeSiparisleri = (
   const bilinenHavuzIdleriRef = useRef<Set<string>>(new Set());
   const ilkHavuzYuklendiRef = useRef<boolean>(false);
 
-  // Tamamlanan şube siparişleri MariaDB üzerinden dinlenir
+  // Tamamlanan şube siparişleri PHP API üzerinden dinlenir
   useEffect(() => {
     if (!kuryeId) {
       setTamamlananArsivSube([]);
@@ -80,19 +81,19 @@ export const useKuryeSubeSiparisleri = (
     };
   }, [kuryeId]);
 
-  // Canlı aktif şube siparişleri MariaDB üzerinden 7 sn'de bir (sekme gizliyken durur) sorgulanır
+  // Canlı aktif şube siparişleri islem=aktif_siparisler_getir (son_zaman ile) ve arka planda kesintisiz sorgulanır
   useEffect(() => {
-    // 1. Kurye Havuzu: durum == 'teslime_hazir' ve teslimat_tipi == 'teslimat'
-    const havuzAboneligi = mariaDbSorguDinle<SubeSiparisi>(
-      'sube_siparisleri',
-      { alan: 'durum', deger: 'teslime_hazir', maks: 30 },
+    const subeAboneligi = mariaDbAktifSiparislerDinle<SubeSiparisi>(
+      { koleksiyon: 'sube_siparisleri', kuryeId, maks: 60 },
       (hamListe) => {
-        const liste = (hamListe || []).filter(
-          (s) => !s?.teslimat_tipi || s.teslimat_tipi === 'teslimat'
+        const hazirHavuz = (hamListe || []).filter(
+          (s) =>
+            s?.durum === 'teslime_hazir' &&
+            (!s?.teslimat_tipi || s.teslimat_tipi === 'teslimat')
         );
 
         if (ilkHavuzYuklendiRef.current) {
-          for (const siparis of liste) {
+          for (const siparis of hazirHavuz) {
             const sahipsiz = !siparis.kurye_id || siparis.kurye_id === '';
             if (sahipsiz && !bilinenHavuzIdleriRef.current.has(siparis.id)) {
               kuryeZiliCal(
@@ -103,32 +104,26 @@ export const useKuryeSubeSiparisleri = (
           }
         }
 
-        bilinenHavuzIdleriRef.current = new Set(liste.map((s) => s.id));
+        bilinenHavuzIdleriRef.current = new Set(hazirHavuz.map((s) => s.id));
         ilkHavuzYuklendiRef.current = true;
-        setHavuzSiparisleri(liste);
+        setHavuzSiparisleri(hazirHavuz);
+
+        if (kuryeId) {
+          const yoldakiler = (hamListe || []).filter(
+            (s) => s?.durum === 'yolda' && s?.kurye_id === kuryeId
+          );
+          setBenimAktifSiparislerim(yoldakiler);
+        } else {
+          setBenimAktifSiparislerim([]);
+        }
+
         setYukleniyor(false);
       },
       CANLI_POLLING_MS
     );
 
-    // 2. Kuryenin yoldaki aktif şube görevleri
-    let aktifGorevAboneligi = () => {};
-
-    if (kuryeId) {
-      aktifGorevAboneligi = mariaDbSorguDinle<SubeSiparisi>(
-        'sube_siparisleri',
-        { alan: 'kurye_id', deger: kuryeId, maks: 25 },
-        (hamListe) => {
-          const yoldakiler = (hamListe || []).filter((s) => s?.durum === 'yolda');
-          setBenimAktifSiparislerim(yoldakiler);
-        },
-        CANLI_POLLING_MS
-      );
-    }
-
     return () => {
-      havuzAboneligi();
-      aktifGorevAboneligi();
+      subeAboneligi();
     };
   }, [kuryeId]);
 

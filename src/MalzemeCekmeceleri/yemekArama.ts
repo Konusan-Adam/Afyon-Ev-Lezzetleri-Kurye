@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Yemek, MutfakTipi, KategoriTipi } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface KapsamliAramaSonuclari {
   yemekler: Yemek[];
@@ -30,9 +30,9 @@ export function yemekArama(aramaMetni: string): { sonuclar: Yemek[]; mutfakSonuc
 
     async function aramaYap() {
       try {
-        const temelYemekler = await koleksiyonGetir<Yemek>('yemekler').catch(() => []);
-        const temelMutfaklar = await koleksiyonGetir<MutfakTipi>('mutfaklar').catch(() => []);
-        const temelKategoriler = await koleksiyonGetir<KategoriTipi>('kategoriler').catch(() => []);
+        const temelYemekler = await mariaDbKoleksiyonGetir<Yemek>('yemekler', 200, { yetkiliMi: false }).catch(() => []);
+        const temelMutfaklar = await mariaDbKoleksiyonGetir<MutfakTipi>('mutfaklar', 200, { yetkiliMi: false }).catch(() => []);
+        const temelKategoriler = await mariaDbKoleksiyonGetir<KategoriTipi>('kategoriler', 200, { yetkiliMi: false }).catch(() => []);
 
         if (iptal) return;
 

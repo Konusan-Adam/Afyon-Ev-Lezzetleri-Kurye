@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
 import { GelAlSubesi } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonuCanliDinle, belgeKaydet, belgeSil } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbKoleksiyonDinle,
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export const BASLANGIC_GEL_AL_SUBELERI: GelAlSubesi[] = [
   {
@@ -41,23 +46,20 @@ export function gelAlSubeleriGetir(): {
 
   useEffect(() => {
     let iptal = false;
-    let tohumDenedi = false;
-
-    const dinlemeDurdur = koleksiyonuCanliDinle<GelAlSubesi>('gel_al_subeleri', async (guncelSubeler) => {
-      if (iptal) return;
-      if (guncelSubeler && guncelSubeler.length > 0) {
-        setSubeler(guncelSubeler);
-      } else if (!tohumDenedi) {
-        tohumDenedi = true;
-        for (const s of BASLANGIC_GEL_AL_SUBELERI) {
-          if (s.id) {
-            await belgeKaydet('gel_al_subeleri', s.id, s);
-          }
+    const dinlemeDurdur = mariaDbKoleksiyonDinle<GelAlSubesi>(
+      'gel_al_subeleri',
+      (guncelSubeler) => {
+        if (iptal) return;
+        if (guncelSubeler && guncelSubeler.length > 0) {
+          setSubeler(guncelSubeler);
         }
-        if (!iptal) setSubeler(BASLANGIC_GEL_AL_SUBELERI);
-      }
-      if (!iptal) setYukleniyor(false);
-    });
+        setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
+    );
 
     return () => {
       iptal = true;
@@ -74,7 +76,7 @@ export function gelAlSubeleriGetir(): {
       acik_mi: yeniSube.acik_mi !== false
     };
 
-    const basarili = await belgeKaydet('gel_al_subeleri', id, veri);
+    const basarili = await mariaDbBelgeKaydet('gel_al_subeleri', id, veri);
     if (basarili) {
       setSubeler(eski => [...eski, veri]);
       return true;
@@ -83,7 +85,7 @@ export function gelAlSubeleriGetir(): {
   };
 
   const subeGuncelle = async (subeId: string, guncelVeri: Partial<GelAlSubesi>): Promise<boolean> => {
-    const basarili = await belgeKaydet('gel_al_subeleri', subeId, guncelVeri);
+    const basarili = await mariaDbBelgeKaydet('gel_al_subeleri', subeId, guncelVeri);
     if (basarili) {
       setSubeler(eski => eski.map(s => (s.id === subeId || s.kimlik === subeId) ? { ...s, ...guncelVeri } : s));
       return true;
@@ -92,7 +94,7 @@ export function gelAlSubeleriGetir(): {
   };
 
   const subeSil = async (subeId: string): Promise<boolean> => {
-    const basarili = await belgeSil('gel_al_subeleri', subeId);
+    const basarili = await mariaDbBelgeSil('gel_al_subeleri', subeId);
     if (basarili) {
       setSubeler(eski => eski.filter(s => s.id !== subeId && s.kimlik !== subeId));
       return true;

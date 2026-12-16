@@ -3,7 +3,7 @@ import {
   mariaDbSorgula
 } from '@/src/veritabani/MariaDbIstemcisi';
 import {
-  firestoreSozlesmeleriGetir,
+  merkeziSozlesmeleriGetir,
   hukukiSozlesmeleriGetir,
   sozlesmeEkranUygunMu
 } from './hukukDeposu';
@@ -52,7 +52,7 @@ export interface HukukiDelilGirdisi {
 
 export interface HukukiDelilSonucu {
   basarili: boolean;
-  firestoreYazildiMi: boolean;
+  veritabaninaYazildiMi: boolean;
   log: HukukiOnayLogu;
   hataMesaji?: string;
 }
@@ -273,7 +273,7 @@ export async function hukukiDelilDamgala(
 
     return {
       basarili: yazildi,
-      firestoreYazildiMi: yazildi,
+      veritabaninaYazildiMi: yazildi,
       log: temelLog,
       ...(yazildi ? {} : { hataMesaji: 'Hukuki delil MariaDB kaydı yapılamadı.' })
     };
@@ -281,7 +281,7 @@ export async function hukukiDelilDamgala(
     console.warn(`Hukuki delil MariaDB yazma hatası (${belgeYolu}):`, hata);
     return {
       basarili: false,
-      firestoreYazildiMi: false,
+      veritabaninaYazildiMi: false,
       log: temelLog,
       hataMesaji: hata?.message || 'Hukuki delil MariaDB kaydı yapılamadı.'
     };
@@ -307,7 +307,7 @@ export async function kuryeKayitSozlesmeleriniDamgala(param: {
     const mevcutHarita = hukukiSozlesmeleriGetir();
     let liste = Object.values(mevcutHarita);
     if (liste.length === 0) {
-      liste = await firestoreSozlesmeleriGetir();
+      liste = await merkeziSozlesmeleriGetir();
     }
     liste = liste.filter((s) => sozlesmeEkranUygunMu(s, 'kurye_basvuru'));
 
@@ -360,7 +360,7 @@ export async function kuryeIptalBeyaniDamgala(param: {
   let iptalSozlesmesi: HukukiSozlesme | undefined =
     hukukiSozlesmeleriGetir().iptal_iade_kosullari;
   if (!iptalSozlesmesi) {
-    const canliListe = await firestoreSozlesmeleriGetir();
+    const canliListe = await merkeziSozlesmeleriGetir();
     iptalSozlesmesi = canliListe.find((s) => s.tur === 'iptal_iade_kosullari');
   }
 

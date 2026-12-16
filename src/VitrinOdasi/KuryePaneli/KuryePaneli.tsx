@@ -27,9 +27,13 @@ import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/K
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
-  kuryeDurumunuFirebaseKaydet,
+  kuryeDurumunuKaydet,
   kuryeKonumunuPasifYap
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKonumGonderici';
+import {
+  fcmBildirimIzniveTokenKaydet,
+  fcmOnPlanDinleyiciBaslat
+} from '@/src/veritabani/FcmBildirimServisi';
 import { useKuryeBildirimleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeBildirimleri';
 import { KuryeYeniPaketUyarisi } from '../Bilesenler/KuryeTeslimat/KuryeYeniPaketUyarisi';
 import { TezgahBildirimCubugu } from '../Bilesenler/TezgahBildirimCubugu';
@@ -108,6 +112,18 @@ export const KuryePaneli: React.FC = () => {
     }
   }, [androidIcinde, kuryeId, kuryeAdi, aktifKullanici?.rol, gorevde]);
 
+  // Web Push FCM Token Kaydı ve Ön Plan / Arka Plan Mesaj Dinleyicisi
+  useEffect(() => {
+    if (!kuryeId) return;
+    fcmOnPlanDinleyiciBaslat('kurye');
+    fcmBildirimIzniveTokenKaydet({
+      rol: 'kurye',
+      hedefId: kuryeId
+    }).catch((err) => {
+      console.warn('Kurye FCM token kaydı uyarısı:', err);
+    });
+  }, [kuryeId]);
+
   // Dışarı tıklanınca mobil aksiyon menüsünü kapat
   useEffect(() => {
     if (!mobilMenuAcik) return;
@@ -140,7 +156,7 @@ export const KuryePaneli: React.FC = () => {
     kuryeTelefon
   );
 
-  // 🔔 Kurye Dağıtım & Paket Var Canlı Dedektörü (ek Firestore sorgusu açmadan aktifPaketler'i kullanır)
+  // 🔔 Kurye Dağıtım & Paket Var Canlı Dedektörü (aktifPaketler'i kullanır)
   const { yeniPaketUyarisi, uyariKapat } = useKuryeBildirimleri(kuryeId, aktifPaketler);
 
   const {
@@ -256,7 +272,7 @@ export const KuryePaneli: React.FC = () => {
     setDurumDegisiyor(true);
     setGorevde(yeniGorevde);
     try {
-      await kuryeDurumunuFirebaseKaydet(kuryeId, yeniGorevde);
+      await kuryeDurumunuKaydet(kuryeId, yeniGorevde);
       mesajGoster(
         yeniGorevde
           ? 'Görev moduna geçildi. GPS ve paket alımı aktif.'
@@ -279,7 +295,7 @@ export const KuryePaneli: React.FC = () => {
       androidOturumKapat();
       await Promise.allSettled([
         kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi'),
-        kuryeDurumunuFirebaseKaydet(kuryeId, false)
+        kuryeDurumunuKaydet(kuryeId, false)
       ]);
     } catch (err) {
       console.warn('Güvenli çıkış sırasında pasifleştirme uyarısı:', err);

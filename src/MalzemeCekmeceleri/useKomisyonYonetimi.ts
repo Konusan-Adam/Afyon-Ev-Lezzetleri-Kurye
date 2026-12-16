@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { KomisyonAyarTipi } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbKoleksiyonDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { komisyonHesapla as servisKomisyonHesapla } from './komisyonServisi';
 
 export const useKomisyonYonetimi = () => {
   const [ayarlar, setAyarlar] = useState<KomisyonAyarTipi[]>([]);
 
   useEffect(() => {
-    return koleksiyonuCanliDinle<KomisyonAyarTipi>('komisyon_ayarlari', (guncel) => {
+    return mariaDbKoleksiyonDinle<KomisyonAyarTipi>('komisyon_ayarlari', (guncel) => {
       setAyarlar(guncel);
     });
   }, []);

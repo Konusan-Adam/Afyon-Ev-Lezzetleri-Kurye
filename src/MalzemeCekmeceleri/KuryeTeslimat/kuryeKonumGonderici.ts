@@ -2,7 +2,6 @@ import {
   mariaDbBelgeGetir,
   mariaDbBelgeKaydet
 } from '@/src/veritabani/MariaDbIstemcisi';
-import { guvenliBelgeKaydet } from './GuvenliFirestoreYardimcisi';
 
 export interface KuryeKonumGonderiVerisi {
   kuryeId: string;
@@ -16,7 +15,7 @@ export interface KuryeKonumGonderiVerisi {
   aktifSiparisIdleri?: string[];
 }
 
-export async function kuryeKonumunuFirebaseKaydet(
+export async function kuryeKonumunuKaydet(
   veri: KuryeKonumGonderiVerisi
 ): Promise<boolean> {
   if (!veri.kuryeId) return false;
@@ -36,15 +35,20 @@ export async function kuryeKonumunuFirebaseKaydet(
   };
 
   try {
-    await guvenliBelgeKaydet('kurye_konumlari', veri.kuryeId, konumPaketi);
+    await mariaDbBelgeKaydet('kurye_konumlari', veri.kuryeId, konumPaketi, true);
 
     if (veri.aktifSiparisIdleri && veri.aktifSiparisIdleri.length > 0) {
       for (const siparisId of veri.aktifSiparisIdleri) {
         if (siparisId) {
-          await guvenliBelgeKaydet('kurye_konumlari', siparisId, {
-            ...konumPaketi,
-            siparis_id: siparisId
-          });
+          await mariaDbBelgeKaydet(
+            'kurye_konumlari',
+            siparisId,
+            {
+              ...konumPaketi,
+              siparis_id: siparisId
+            },
+            true
+          );
         }
       }
     }
@@ -60,15 +64,20 @@ export async function kuryeKonumunuPasifYap(
   durum: 'molada' | 'cevrimdisi' = 'molada'
 ): Promise<boolean> {
   if (!kuryeId) return false;
-  return guvenliBelgeKaydet('kurye_konumlari', kuryeId, {
-    kurye_id: kuryeId,
-    gps_aktif_mi: false,
-    durum,
-    guncellenme_zamani: new Date().toISOString()
-  });
+  return mariaDbBelgeKaydet(
+    'kurye_konumlari',
+    kuryeId,
+    {
+      kurye_id: kuryeId,
+      gps_aktif_mi: false,
+      durum,
+      guncellenme_zamani: new Date().toISOString()
+    },
+    true
+  );
 }
 
-export async function kuryeDurumunuFirebaseKaydet(
+export async function kuryeDurumunuKaydet(
   kuryeId: string,
   gorevdeMi: boolean
 ): Promise<boolean> {
@@ -83,21 +92,26 @@ export async function kuryeDurumunuFirebaseKaydet(
   };
 
   try {
-    await guvenliBelgeKaydet('kurye_konumlari', kuryeId, {
-      kurye_id: kuryeId,
-      gps_aktif_mi: gorevdeMi,
-      durum: gorevdeMi ? 'gorevde' : 'molada',
-      guncellenme_zamani: guncellemeZamani
-    });
+    await mariaDbBelgeKaydet(
+      'kurye_konumlari',
+      kuryeId,
+      {
+        kurye_id: kuryeId,
+        gps_aktif_mi: gorevdeMi,
+        durum: gorevdeMi ? 'gorevde' : 'molada',
+        guncellenme_zamani: guncellemeZamani
+      },
+      true
+    );
 
     const kullaniciBelge = await mariaDbBelgeGetir<any>('kullanicilar', kuryeId);
     if (kullaniciBelge) {
-      await mariaDbBelgeKaydet('kullanicilar', kuryeId, alanlar);
+      await mariaDbBelgeKaydet('kullanicilar', kuryeId, alanlar, true);
     }
 
     const kuryeBelge = await mariaDbBelgeGetir<any>('kuryeler', kuryeId);
     if (kuryeBelge) {
-      await mariaDbBelgeKaydet('kuryeler', kuryeId, alanlar);
+      await mariaDbBelgeKaydet('kuryeler', kuryeId, alanlar, true);
     }
     return true;
   } catch (hata) {

@@ -108,7 +108,7 @@ export const KuryeSozlesmeOnayModali: React.FC<KuryeSozlesmeOnayModaliProps> = (
                 Kurye Sözleşmeleri ve Hukuki Onay
               </h3>
               <p className="text-[11px] text-purple-200/75">
-                Firestore Merkezli Canlı Liste • RFC 3161 + SHA-256 Zaman Damgalı
+                Merkezi Sunucu Canlı Liste • RFC 3161 + SHA-256 Zaman Damgalı
               </p>
             </div>
           </div>
@@ -127,7 +127,7 @@ export const KuryeSozlesmeOnayModali: React.FC<KuryeSozlesmeOnayModaliProps> = (
         >
           {sozlesmelerYukleniyor ? (
             <div className="py-8 text-center text-purple-200/80">
-              Sözleşmeler Firestore üzerinden yükleniyor...
+              Sözleşmeler merkezi sunucu üzerinden yükleniyor...
             </div>
           ) : dinamikSozlesmeler.length === 0 ? (
             <div className="p-4 rounded-2xl bg-[#110415] border border-purple-900/60 text-center text-purple-200/80">

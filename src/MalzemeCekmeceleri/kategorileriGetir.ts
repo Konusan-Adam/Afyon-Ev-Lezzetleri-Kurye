@@ -1,5 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { koleksiyonGetir, belgeKaydet, belgeSil, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbKoleksiyonGetir,
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil,
+  mariaDbKoleksiyonDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface AltKategori {
   id: string;
@@ -64,10 +70,12 @@ export const kategorileriGetir = () => {
 
   const altKategorileriCek = useCallback(async () => {
     try {
-      const fbAlt = await koleksiyonGetir<AltKategori>('alt_kategoriler');
-      if (fbAlt.length > 0) {
+      const gelenAltlar = await mariaDbKoleksiyonGetir<AltKategori>('alt_kategoriler', 200, {
+        yetkiliMi: false
+      });
+      if (gelenAltlar.length > 0) {
         const gorulenAltlar = new Set<string>();
-        const tekilAltlar = fbAlt.filter((alt) => {
+        const tekilAltlar = gelenAltlar.filter((alt) => {
           if (!alt.id || gorulenAltlar.has(alt.id)) return false;
           gorulenAltlar.add(alt.id);
           return true;
@@ -81,13 +89,11 @@ export const kategorileriGetir = () => {
 
   const verileriYenile = useCallback(async () => {
     try {
-      const fbKat = await koleksiyonGetir<Kategori>('kategoriler');
-      if (fbKat.length > 0) {
-        setKategoriler(tekilKategorileriAyarla(fbKat));
-      } else {
-        await kategorileriStandartSifirla();
-        const yeniKat = await koleksiyonGetir<Kategori>('kategoriler');
-        setKategoriler(tekilKategorileriAyarla(yeniKat));
+      const gelenKat = await mariaDbKoleksiyonGetir<Kategori>('kategoriler', 200, {
+        yetkiliMi: false
+      });
+      if (gelenKat.length > 0) {
+        setKategoriler(tekilKategorileriAyarla(gelenKat));
       }
       await altKategorileriCek();
     } catch (hata) {
@@ -99,19 +105,22 @@ export const kategorileriGetir = () => {
 
   useEffect(() => {
     let aktif = true;
-    let tohumDenedi = false;
 
-    const dinlemeDurdur = koleksiyonuCanliDinle<Kategori>('kategoriler', async (fbKat) => {
-      if (!aktif) return;
-      if (fbKat.length > 0) {
-        setKategoriler(tekilKategorileriAyarla(fbKat));
-      } else if (!tohumDenedi) {
-        tohumDenedi = true;
-        await kategorileriStandartSifirla();
-      }
-      await altKategorileriCek();
-      if (aktif) setYukleniyor(false);
-    });
+    const dinlemeDurdur = mariaDbKoleksiyonDinle<Kategori>(
+      'kategoriler',
+      async (gelenKat) => {
+        if (!aktif) return;
+        if (gelenKat.length > 0) {
+          setKategoriler(tekilKategorileriAyarla(gelenKat));
+        }
+        await altKategorileriCek();
+        if (aktif) setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
+    );
 
     const olayDinleyici = () => {
       verileriYenile();
@@ -135,7 +144,7 @@ export const kategorileriGetir = () => {
 
 export async function kategoriEkleIslemi(yeniKat: Kategori): Promise<{ basarili: boolean; hata?: string }> {
   try {
-    await belgeKaydet('kategoriler', yeniKat.id, yeniKat);
+    await mariaDbBelgeKaydet('kategoriler', yeniKat.id, yeniKat);
   } catch (e: any) {
     console.error('MariaDB kategori ekleme hatası:', e);
     window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
@@ -147,7 +156,7 @@ export async function kategoriEkleIslemi(yeniKat: Kategori): Promise<{ basarili:
 
 export async function kategoriGuncelleIslemi(id: string, guncel: Partial<Kategori>): Promise<{ basarili: boolean; hata?: string }> {
   try {
-    await belgeKaydet('kategoriler', id, guncel);
+    await mariaDbBelgeKaydet('kategoriler', id, guncel);
   } catch (e: any) {
     console.error('MariaDB kategori güncelleme hatası:', e);
     window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
@@ -159,12 +168,12 @@ export async function kategoriGuncelleIslemi(id: string, guncel: Partial<Kategor
 
 export async function kategoriSilIslemi(id: string): Promise<{ basarili: boolean; hata?: string }> {
   try {
-    const tumAltlar = await koleksiyonGetir<AltKategori>('alt_kategoriler');
+    const tumAltlar = await mariaDbKoleksiyonGetir<AltKategori>('alt_kategoriler');
     const bagliAltlar = tumAltlar.filter((alt) => alt.ust_kategori_id === id);
     for (const alt of bagliAltlar) {
-      await belgeSil('alt_kategoriler', alt.id);
+      await mariaDbBelgeSil('alt_kategoriler', alt.id);
     }
-    await belgeSil('kategoriler', id);
+    await mariaDbBelgeSil('kategoriler', id);
   } catch (e: any) {
     console.error('MariaDB kategori silme hatası:', e);
     window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
@@ -176,7 +185,7 @@ export async function kategoriSilIslemi(id: string): Promise<{ basarili: boolean
 
 export async function altKategoriEkleIslemi(yeniAlt: AltKategori): Promise<{ basarili: boolean; hata?: string }> {
   try {
-    await belgeKaydet('alt_kategoriler', yeniAlt.id, yeniAlt);
+    await mariaDbBelgeKaydet('alt_kategoriler', yeniAlt.id, yeniAlt);
   } catch (e: any) {
     console.error('MariaDB alt kategori ekleme hatası:', e);
     window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
@@ -188,7 +197,7 @@ export async function altKategoriEkleIslemi(yeniAlt: AltKategori): Promise<{ bas
 
 export async function altKategoriGuncelleIslemi(id: string, guncel: Partial<AltKategori>): Promise<{ basarili: boolean; hata?: string }> {
   try {
-    await belgeKaydet('alt_kategoriler', id, guncel);
+    await mariaDbBelgeKaydet('alt_kategoriler', id, guncel);
   } catch (e: any) {
     console.error('MariaDB alt kategori güncelleme hatası:', e);
     window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
@@ -200,7 +209,7 @@ export async function altKategoriGuncelleIslemi(id: string, guncel: Partial<AltK
 
 export async function altKategoriSilIslemi(id: string): Promise<{ basarili: boolean; hata?: string }> {
   try {
-    await belgeSil('alt_kategoriler', id);
+    await mariaDbBelgeSil('alt_kategoriler', id);
   } catch (e: any) {
     console.error('MariaDB alt kategori silme hatası:', e);
     window.dispatchEvent(new Event(KATEGORI_GUNCELLEME_OLAYI));
@@ -238,10 +247,10 @@ export async function kategorileriStandartSifirla(): Promise<{ basarili: boolean
 
   try {
     for (const kat of standartKategoriler) {
-      await belgeKaydet('kategoriler', kat.id, kat);
+      await mariaDbBelgeKaydet('kategoriler', kat.id, kat);
     }
     for (const alt of standartAltlar) {
-      await belgeKaydet('alt_kategoriler', alt.id, alt);
+      await mariaDbBelgeKaydet('alt_kategoriler', alt.id, alt);
     }
   } catch (e: any) {
     console.error('MariaDB standart kategori sıfırlama hatası:', e);

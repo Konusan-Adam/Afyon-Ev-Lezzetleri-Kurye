@@ -207,8 +207,8 @@ export function useMusteriSiparisleri(musteriId?: string, musteriTelefon?: strin
 
     try {
       const sorguSecenekleri = musteriId
-        ? { alan: 'musteri_id', deger: musteriId, maks: 30 }
-        : { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 30 };
+        ? { alan: 'musteri_id', deger: musteriId, maks: 30, yetkiliMi: false }
+        : { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 30, yetkiliMi: false };
       const mariaSiparisler = await mariaDbSorgula<any>('siparisler', sorguSecenekleri);
       if (mariaSiparisler && Array.isArray(mariaSiparisler) && mariaSiparisler.length > 0) {
         hamKayitlariIsle(mariaSiparisler);
@@ -223,8 +223,8 @@ export function useMusteriSiparisleri(musteriId?: string, musteriTelefon?: strin
 
   useEffect(() => {
     const sorguSecenekleri = musteriId
-      ? { alan: 'musteri_id', deger: musteriId, maks: 30 }
-      : { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 30 };
+      ? { alan: 'musteri_id', deger: musteriId, maks: 30, yetkiliMi: false }
+      : { alan: 'durum', degerler: ['hazirlaniyor', 'paketlendi', 'yolda'], maks: 30, yetkiliMi: false };
     const abonelikDurdur = mariaDbSorguDinle<any>(
       'siparisler',
       sorguSecenekleri,

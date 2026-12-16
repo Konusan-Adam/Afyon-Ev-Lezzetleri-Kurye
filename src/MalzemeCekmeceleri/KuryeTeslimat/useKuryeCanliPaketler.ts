@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CANLI_POLLING_MS,
+  mariaDbAktifSiparislerDinle,
   mariaDbSorguDinle,
   mariaDbSorgula
 } from '@/src/veritabani/MariaDbIstemcisi';
@@ -42,11 +43,11 @@ export const useKuryeCanliPaketler = (
       }
     });
 
-    for (const fbSip of aktifHavuzRef.current) {
-      const kod = fbSip.siparis_kodu || fbSip.siparisKodu || fbSip.id;
+    for (const dbSip of aktifHavuzRef.current) {
+      const kod = dbSip.siparis_kodu || dbSip.siparisKodu || dbSip.id;
       if (kod) {
         const onceki = harita.get(kod) || {};
-        harita.set(kod, { ...onceki, ...fbSip });
+        harita.set(kod, { ...onceki, ...dbSip });
       }
     }
 
@@ -98,12 +99,14 @@ export const useKuryeCanliPaketler = (
       );
     }
 
-    // Canlı paket havuzu MariaDB api.php üzerinden 7 sn'de bir (sekme gizliyken durur) sorgulanır
-    const aktifHavuzAbonelik = mariaDbSorguDinle<any>(
-      'siparisler',
-      { alan: 'durum', degerler: ['paketlendi', 'yolda'], maks: 40 },
+    // Aktif paket havuzu tüm tabloyu çekmek yerine islem=aktif_siparisler_getir (son_zaman ile) ve arka planda kesintisiz dinlenir
+    const aktifHavuzAbonelik = mariaDbAktifSiparislerDinle<any>(
+      { koleksiyon: 'siparisler', kuryeId, maks: 60 },
       (liste) => {
-        aktifHavuzRef.current = liste;
+        aktifHavuzRef.current = (liste || []).filter((s) => {
+          const d = String(s?.durum || '').toLowerCase();
+          return d === 'paketlendi' || d === 'yolda';
+        });
         listeleriBirlestir();
       },
       CANLI_POLLING_MS

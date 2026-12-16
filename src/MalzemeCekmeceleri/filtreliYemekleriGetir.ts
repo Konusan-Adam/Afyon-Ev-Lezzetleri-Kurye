@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Yemek, FiltreKriterleri } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
 
 const varsayilanKriter: FiltreKriterleri = {
   kategori: 'Tümü',
@@ -24,9 +24,11 @@ export function filtreliYemekleriGetir(aramaMetni: string = '', filtreler?: Filt
       let hamYemekler: Yemek[] = [];
 
       try {
-        const fbYemekleri = await koleksiyonGetir<Yemek>('yemekler');
-        if (fbYemekleri && fbYemekleri.length > 0) {
-          hamYemekler = fbYemekleri;
+        const gelenYemekler = await mariaDbKoleksiyonGetir<Yemek>('yemekler', 200, {
+          yetkiliMi: false
+        });
+        if (gelenYemekler && gelenYemekler.length > 0) {
+          hamYemekler = gelenYemekler;
         }
       } catch (err) {
         console.warn('MariaDB yemek çekme uyarısı:', err);

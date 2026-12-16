@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  kuryeKonumunuFirebaseKaydet,
+  kuryeKonumunuKaydet,
   kuryeKonumunuPasifYap
 } from './kuryeKonumGonderici';
 
@@ -53,7 +53,7 @@ export function useKuryeKonumYayini({
       setYayinAktif(true);
       setHataMesaji(null);
 
-      kuryeKonumunuFirebaseKaydet({
+      kuryeKonumunuKaydet({
         kuryeId,
         kuryeAdi,
         telefon,

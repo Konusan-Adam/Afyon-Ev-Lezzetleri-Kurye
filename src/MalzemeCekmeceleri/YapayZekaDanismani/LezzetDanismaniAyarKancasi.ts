@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { LezzetDanismaniAyarlari, VARSAYILAN_DANISMAN_AYARLARI } from './LezzetDanismaniTipleri';
-import { belgeGetir, belgeKaydet, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 const YEREL_HAFIZA_ANAHTARI = 'afyon_lezzet_danismani_ayarlari';
 
@@ -25,21 +29,28 @@ export function useLezzetDanismaniAyarlari() {
   useEffect(() => {
     let aktif = true;
 
-    // Canlı Firestore dinleyicisi veya belge getirme
-    const dinleyiciDurdur = koleksiyonuCanliDinle<any>('genel_ayarlar', (belgeler) => {
-      if (!aktif) return;
-      const danismanBelgesi = belgeler.find((b) => b.id === 'lezzet_danismani');
-      if (danismanBelgesi) {
-        const yeniAyar: LezzetDanismaniAyarlari = {
-          aktifMi: danismanBelgesi.aktifMi ?? true,
-          karsilamaMesaji: danismanBelgesi.karsilamaMesaji || VARSAYILAN_DANISMAN_AYARLARI.karsilamaMesaji,
-          baloncukMetni: danismanBelgesi.baloncukMetni || VARSAYILAN_DANISMAN_AYARLARI.baloncukMetni,
-        };
-        setAyarlar(yeniAyar);
-        localStorage.setItem(YEREL_HAFIZA_ANAHTARI, JSON.stringify(yeniAyar));
-      }
-      setYukleniyor(false);
-    });
+    // Canlı MariaDB dinleyicisi
+    const dinleyiciDurdur = mariaDbKoleksiyonDinle<any>(
+      'genel_ayarlar',
+      (belgeler) => {
+        if (!aktif) return;
+        const danismanBelgesi = belgeler.find((b) => b.id === 'lezzet_danismani');
+        if (danismanBelgesi) {
+          const yeniAyar: LezzetDanismaniAyarlari = {
+            aktifMi: danismanBelgesi.aktifMi ?? true,
+            karsilamaMesaji: danismanBelgesi.karsilamaMesaji || VARSAYILAN_DANISMAN_AYARLARI.karsilamaMesaji,
+            baloncukMetni: danismanBelgesi.baloncukMetni || VARSAYILAN_DANISMAN_AYARLARI.baloncukMetni,
+          };
+          setAyarlar(yeniAyar);
+          localStorage.setItem(YEREL_HAFIZA_ANAHTARI, JSON.stringify(yeniAyar));
+        }
+        setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
+    );
 
     return () => {
       aktif = false;
@@ -55,7 +66,7 @@ export function useLezzetDanismaniAyarlari() {
     setAyarlar(birlestirilmis);
     try {
       localStorage.setItem(YEREL_HAFIZA_ANAHTARI, JSON.stringify(birlestirilmis));
-      await belgeKaydet('genel_ayarlar', 'lezzet_danismani', birlestirilmis);
+      await mariaDbBelgeKaydet('genel_ayarlar', 'lezzet_danismani', birlestirilmis);
       return true;
     } catch (hata) {
       console.error('[Danışman Ayar Kayıt Hatası]:', hata);

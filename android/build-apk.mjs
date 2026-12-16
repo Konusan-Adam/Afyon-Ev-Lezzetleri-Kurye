@@ -241,9 +241,13 @@ async function anaDerleme() {
 
   const ciktiApkYolu = path.join(CIKTI_DIZIN, APK_DOSYA_ADI);
   const ciktiMetaYolu = path.join(CIKTI_DIZIN, 'apk-meta.json');
+  const publicApkYolu = path.join(PUBLIC_DIZIN, APK_DOSYA_ADI);
+  const publicMetaYolu = path.join(PUBLIC_DIZIN, 'apk-meta.json');
 
   fs.writeFileSync(ciktiApkYolu, imzaliApk);
   fs.writeFileSync(ciktiMetaYolu, JSON.stringify(apkMetaIcerik, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(publicApkYolu, imzaliApk);
+  fs.writeFileSync(publicMetaYolu, JSON.stringify(apkMetaIcerik, null, 2) + '\n', 'utf8');
   fs.writeFileSync(
     surumMeta.surumDosyaYolu,
     JSON.stringify({ version: surumMeta.version, versionCode: surumMeta.versionCode }, null, 2) + '\n',
@@ -251,8 +255,8 @@ async function anaDerleme() {
   );
 
   const boyutKb = (imzaliApk.length / 1024).toFixed(1);
-  console.log(`✅ İmzalı Android APK hazır: android/cikti/${APK_DOSYA_ADI} (${boyutKb} KB, v2/v3 imza bloğu: ${imzaBlokBoyutu} B)`);
-  console.log(`✅ Meta: android/cikti/apk-meta.json (v${surumMeta.version}, versionCode=${surumMeta.versionCode})`);
+  console.log(`✅ İmzalı Android APK hazır: android/cikti/${APK_DOSYA_ADI} & public/${APK_DOSYA_ADI} (${boyutKb} KB, v2/v3 imza bloğu: ${imzaBlokBoyutu} B)`);
+  console.log(`✅ Meta: android/cikti/apk-meta.json & public/apk-meta.json (v${surumMeta.version}, versionCode=${surumMeta.versionCode})`);
 }
 
 anaDerleme().catch((hata) => {

@@ -5,10 +5,11 @@ import {
   AnaAfisOgesi, 
   KareReklamOgesi 
 } from '@/src/veritabani/GercekVeriYardimcisi';
-import { 
-  koleksiyonuCanliDinle, 
-  belgeKaydet 
-} from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  CANLI_POLLING_MS,
+  mariaDbKoleksiyonDinle,
+  mariaDbBelgeKaydet
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export const VARSAYILAN_REKLAM_VERILERI: ReklamAyarlari = {
   tepeBantAktif: true,
@@ -109,22 +110,25 @@ export function useCanliReklamAyarlari() {
 
   useEffect(() => {
     let aktif = true;
-    let tohumDenedi = false;
 
-    const abonelikDurdur = koleksiyonuCanliDinle<any>('reklam_ayarlari', (list) => {
-      if (!aktif) return;
-      const ana = list.find((item) => item.id === 'ana_ayarlar');
-      if (ana) {
-        setAyarlar({
-          ...VARSAYILAN_REKLAM_VERILERI,
-          ...ana
-        });
-      } else if (!tohumDenedi) {
-        tohumDenedi = true;
-        belgeKaydet('reklam_ayarlari', 'ana_ayarlar', VARSAYILAN_REKLAM_VERILERI).catch(() => {});
-      }
-      setYukleniyor(false);
-    });
+    const abonelikDurdur = mariaDbKoleksiyonDinle<any>(
+      'reklam_ayarlari',
+      (list) => {
+        if (!aktif) return;
+        const ana = list.find((item) => item.id === 'ana_ayarlar');
+        if (ana) {
+          setAyarlar({
+            ...VARSAYILAN_REKLAM_VERILERI,
+            ...ana
+          });
+        }
+        setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
+    );
 
     return () => {
       aktif = false;
@@ -135,7 +139,7 @@ export function useCanliReklamAyarlari() {
   const reklamAyarlariniGuncelle = async (yeniAyarlar: ReklamAyarlari): Promise<boolean> => {
     setAyarlar(yeniAyarlar);
     try {
-      const basarili = await belgeKaydet('reklam_ayarlari', 'ana_ayarlar', {
+      const basarili = await mariaDbBelgeKaydet('reklam_ayarlari', 'ana_ayarlar', {
         ...yeniAyarlar,
         guncellenme_tarihi: new Date().toISOString()
       });

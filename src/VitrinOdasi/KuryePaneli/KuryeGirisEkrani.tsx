@@ -108,7 +108,7 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [faaliyetBelgeGorselUrl, setFaaliyetBelgeGorselUrl] = useState('');
   const [yuklenenBelgeAlani, setYuklenenBelgeAlani] = useState<string | null>(null);
 
-  // Dinamik Firestore sözleşme okuma & onay durumları
+  // Dinamik merkezi sunucu sözleşme okuma & onay durumları
   const [okunanSozlesmeler, setOkunanSozlesmeler] = useState<Record<string, boolean>>({});
   const [onaylananSozlesmeler, setOnaylananSozlesmeler] = useState<Record<string, boolean>>({});
   const [okunanSozlesmeTuru, setOkunanSozlesmeTuru] = useState<string | null>(null);
@@ -966,7 +966,7 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
               </div>
 
-              {/* Dinamik Firestore Sözleşme Onayları + Oku Modalları */}
+              {/* Dinamik Sözleşme Onayları + Oku Modalları */}
               <div className="p-4 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300">
@@ -980,7 +980,7 @@ export const KuryeGirisEkrani: React.FC = () => {
 
                 {sozlesmelerYukleniyor ? (
                   <div className="py-3 text-center text-[11px] text-purple-200/75">
-                    Sözleşmeler Firestore üzerinden canlı yükleniyor...
+                    Sözleşmeler merkezi sunucu üzerinden canlı yükleniyor...
                   </div>
                 ) : dinamikSozlesmeler.length === 0 ? (
                   <div className="py-2.5 px-3 rounded-xl bg-[#1A0821] border border-[#3E1646] text-[11px] text-purple-200/80">

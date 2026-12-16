@@ -88,7 +88,9 @@ export function useCanliKuryeTakip(siparisKodu: string) {
         konumuGuncelle(guncelVeriler);
       },
       30,
-      CANLI_POLLING_MS
+      CANLI_POLLING_MS,
+      undefined,
+      { yetkiliMi: false }
     );
 
     return () => {

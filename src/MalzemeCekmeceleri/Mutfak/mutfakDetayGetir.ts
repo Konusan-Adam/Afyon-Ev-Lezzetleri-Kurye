@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Mutfak } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
 
 export function mutfakDetayGetir(mutfakId?: string) {
   const [mutfak, setMutfak] = useState<Mutfak | null>(null);
@@ -19,7 +19,9 @@ export function mutfakDetayGetir(mutfakId?: string) {
     async function getir() {
       setYukleniyor(true);
       try {
-        const tumMutfaklar = await koleksiyonGetir<Mutfak>('mutfaklar');
+        const tumMutfaklar = await mariaDbKoleksiyonGetir<Mutfak>('mutfaklar', 200, {
+          yetkiliMi: false
+        });
         const bulunan = tumMutfaklar.find((m) => m.id === mutfakId);
         if (!iptal) {
           setMutfak(bulunan || null);
@@ -27,7 +29,7 @@ export function mutfakDetayGetir(mutfakId?: string) {
         }
       } catch (err) {
         if (!iptal) {
-          console.error('Firebase mutfak detay hatası:', err);
+          console.error('MariaDB mutfak detay hatası:', err);
           setHata('Mutfak detayları getirilirken hata oluştu');
           setYukleniyor(false);
         }

@@ -1,4 +1,8 @@
-import { belgeKaydet, koleksiyonGetir, koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeKaydet,
+  mariaDbKoleksiyonGetir,
+  mariaDbKoleksiyonDinle
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface CokluMenuKaydi {
   id: string;
@@ -20,7 +24,7 @@ export async function cokluMenuDurumGuncelle(
   const onayliMi = onayDurumu === 'onaylandi';
 
   try {
-    const basarili = await belgeKaydet('coklu_menuler', menuId, {
+    const basarili = await mariaDbBelgeKaydet('coklu_menuler', menuId, {
       onay_durumu: onayDurumu,
       onayli_mi: onayliMi,
       guncellenme_tarihi: new Date().toISOString()
@@ -34,7 +38,7 @@ export async function cokluMenuDurumGuncelle(
 
 export async function cokluMenuleriGetir(): Promise<CokluMenuKaydi[]> {
   try {
-    const list = await koleksiyonGetir<CokluMenuKaydi>('coklu_menuler');
+    const list = await mariaDbKoleksiyonGetir<CokluMenuKaydi>('coklu_menuler');
     return list || [];
   } catch (err) {
     console.warn('Çoklu menüler çekilirken hata:', err);
@@ -50,7 +54,7 @@ export async function bekleyenCokluMenuleriGetir(): Promise<CokluMenuKaydi[]> {
 export function cokluMenuleriCanliDinle(
   geriCagirim: (menuler: CokluMenuKaydi[]) => void
 ): () => void {
-  return koleksiyonuCanliDinle<CokluMenuKaydi>('coklu_menuler', (veriler) => {
+  return mariaDbKoleksiyonDinle<CokluMenuKaydi>('coklu_menuler', (veriler) => {
     geriCagirim(veriler || []);
   });
 }

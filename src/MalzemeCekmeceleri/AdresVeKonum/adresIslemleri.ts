@@ -1,5 +1,9 @@
 import { MusteriAdresi } from '@/src/veritabani/VeriTipleri';
-import { belgeKaydet, belgeSil, koleksiyonGetir } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import {
+  mariaDbBelgeKaydet,
+  mariaDbBelgeSil,
+  mariaDbKoleksiyonGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
 
 const YEREL_ADRES_ANAHTARI = 'afyon_kayitli_adresler_v1';
 
@@ -24,7 +28,9 @@ let geciciAdresDeposu: MusteriAdresi[] = yerelAdresleriYukle();
 
 export async function veritabanindanAdresleriGetir(musteriKimligi: string): Promise<MusteriAdresi[]> {
   try {
-    const fbAdresler = await koleksiyonGetir<MusteriAdresi>('musteri_adresleri');
+    const fbAdresler = await mariaDbKoleksiyonGetir<MusteriAdresi>('musteri_adresleri', 200, {
+      yetkiliMi: false
+    });
     if (fbAdresler && Array.isArray(fbAdresler)) {
       const filtrelenmis = fbAdresler.filter((a) => {
         if (!musteriKimligi || musteriKimligi === 'misafir') {
@@ -70,7 +76,7 @@ export async function veritabaninaYeniAdresEkle(
   yerelAdresleriKaydet(geciciAdresDeposu);
 
   try {
-    await belgeKaydet('musteri_adresleri', kimlik, olusturulan);
+    await mariaDbBelgeKaydet('musteri_adresleri', kimlik, olusturulan, true, { yetkiliMi: false });
   } catch (hata) {
     console.warn('MariaDB adres ekleme hatası:', hata);
   }
@@ -88,7 +94,9 @@ export async function veritabanindaVarsayilanAdresYap(
   yerelAdresleriKaydet(geciciAdresDeposu);
 
   try {
-    await belgeKaydet('musteri_adresleri', adresKimligi, { varsayilan_mi: true });
+    await mariaDbBelgeKaydet('musteri_adresleri', adresKimligi, { varsayilan_mi: true }, true, {
+      yetkiliMi: false
+    });
   } catch (hata) {
     console.warn('MariaDB varsayılan adres güncelleme hatası:', hata);
   }
@@ -123,7 +131,7 @@ export async function veritabanindanAdresSil(adresKimligi: string): Promise<bool
   } catch {}
 
   try {
-    await belgeSil('musteri_adresleri', adresKimligi);
+    await mariaDbBelgeSil('musteri_adresleri', adresKimligi, { yetkiliMi: false });
   } catch (hata) {
     console.error('MariaDB adres silme hatası:', hata);
   }

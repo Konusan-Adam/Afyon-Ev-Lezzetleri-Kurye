@@ -41,7 +41,9 @@ export async function misafirProfiliniGetir(telefon: string): Promise<MisafirPro
   }
 
   try {
-    const bulunan = await mariaDbBelgeGetir<MisafirProfili>('misafir_kullanicilar', temiz);
+    const bulunan = await mariaDbBelgeGetir<MisafirProfili>('misafir_kullanicilar', temiz, {
+      yetkiliMi: false
+    });
     if (bulunan) {
       yerelMisafirKaydet(bulunan);
       return bulunan;
@@ -80,7 +82,7 @@ export async function misafirProfiliniKaydetVeGuncelle(
   yerelMisafirKaydet(profil);
 
   try {
-    await mariaDbBelgeKaydet('misafir_kullanicilar', temiz, profil);
+    await mariaDbBelgeKaydet('misafir_kullanicilar', temiz, profil, true, { yetkiliMi: false });
   } catch (err) {
     console.warn('Misafir kullanıcı kaydetme hatası:', err);
   }

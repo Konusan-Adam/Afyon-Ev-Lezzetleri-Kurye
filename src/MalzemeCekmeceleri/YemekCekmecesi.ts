@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { YemekTipi } from '@/src/veritabani/VeriTipleri';
-import { koleksiyonuCanliDinle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { CANLI_POLLING_MS, mariaDbKoleksiyonDinle } from '@/src/veritabani/MariaDbIstemcisi';
 
 export const useYemekler = (secilenKategoriSlug?: string) => {
   const [yemekler, setYemekler] = useState<YemekTipi[]>([]);
@@ -23,12 +23,23 @@ export const useYemekler = (secilenKategoriSlug?: string) => {
       return yayindakiYemekler.filter((y) => y.kategori === secilenKategoriSlug);
     };
 
-    const dinlemeDurdur = koleksiyonuCanliDinle<YemekTipi>('yemekler', (guncelFb) => {
-      if (!aktif) return;
-      setYemekler(veriFiltrele(guncelFb || []));
-      setHata(null);
-      setYukleniyor(false);
-    });
+    const dinlemeDurdur = mariaDbKoleksiyonDinle<YemekTipi>(
+      'yemekler',
+      (guncelVeri) => {
+        if (!aktif) return;
+        setYemekler(veriFiltrele(guncelVeri || []));
+        setHata(null);
+        setYukleniyor(false);
+      },
+      200,
+      CANLI_POLLING_MS,
+      (hataMesaji) => {
+        if (!aktif) return;
+        setHata(hataMesaji);
+        setYukleniyor(false);
+      },
+      { yetkiliMi: false }
+    );
 
     return () => {
       aktif = false;

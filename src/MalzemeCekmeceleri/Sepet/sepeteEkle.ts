@@ -1,5 +1,5 @@
 import { SepetElemani } from '@/src/veritabani/VeriTipleri';
-import { belgeEkle } from '@/src/veritabani/FirebaseKoleksiyonServisi';
+import { mariaDbBelgeEkle } from '@/src/veritabani/MariaDbIstemcisi';
 
 export async function veritabaninaSepeteEkle(
   musteriId: string,
@@ -17,6 +17,8 @@ export async function veritabaninaSepeteEkle(
     eklenme_tarihi: new Date().toISOString()
   };
 
-  const id = await belgeEkle('sepet_elemanlari', yeniSepetElemani);
+  const id = await mariaDbBelgeEkle('sepet_elemanlari', yeniSepetElemani, {
+    yetkiliMi: false
+  });
   return id ? { id, ...yeniSepetElemani } : null;
 }

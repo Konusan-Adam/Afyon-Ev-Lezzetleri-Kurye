@@ -1,4 +1,7 @@
-import { mariaDbBelgeKaydet, mariaDbKoleksiyonGetir } from '@/src/veritabani/MariaDbIstemcisi';
+import {
+  mariaDbKoleksiyonGetir,
+  mariaDbSiparisOlusturAtomik
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { TestSiparis, TestSiparisElemani } from '@/src/veritabani/CanliVeriYardimcisi';
 import { yerelSiparisKaydet } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
@@ -28,7 +31,7 @@ export async function veritabaninaSiparisOlustur(
   girdi: YeniSiparisGirdisi
 ): Promise<TestSiparis | null> {
   const kuponIndirimi = Number(girdi.kuponIndirimTutari) || 0;
-  
+
   // Komisyon Hesaplama (Yalnızca teslimat ücreti hariç ürün tutarı üzerinden)
   const baslangicUrunTutari = Math.max(
     0,
@@ -43,7 +46,11 @@ export async function veritabaninaSiparisOlustur(
     netHakedis: baslangicUrunTutari
   };
   try {
-    const komisyonAyarlari = await mariaDbKoleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari');
+    const komisyonAyarlari = await mariaDbKoleksiyonGetir<KomisyonAyarTipi>(
+      'komisyon_ayarlari',
+      100,
+      { yetkiliMi: false }
+    );
     komisyonDetaylari = komisyonHesapla(
       girdi.toplamTutar,
       komisyonAyarlari,
@@ -55,7 +62,12 @@ export async function veritabaninaSiparisOlustur(
   }
 
   // 🛡️ Güvenlik Zırhı: Fiyat Manipülasyon Kontrolü (Kupon İndirimi Dahil)
-  const dogrulama = siparisFiyatiniZirhlaDogrula(girdi.elemanlar, girdi.toplamTutar, girdi.teslimatUcreti, kuponIndirimi);
+  const dogrulama = siparisFiyatiniZirhlaDogrula(
+    girdi.elemanlar,
+    girdi.toplamTutar,
+    girdi.teslimatUcreti,
+    kuponIndirimi
+  );
   if (!dogrulama.guvenliMi) {
     console.error('[GÜVENLİK ENGELİ]:', dogrulama.hataMesaji);
     throw new Error(dogrulama.hataMesaji || 'Güvenlik hatası: Tutar uyuşmazlığı');
@@ -100,11 +112,22 @@ export async function veritabaninaSiparisOlustur(
     platform_bedeli: komisyonDetaylari.platformBedeli,
     net_hakedis: komisyonDetaylari.netHakedis,
     odeme_yontemi: girdi.odemeYontemi,
-    olusturma_tarihi: new Date().toLocaleDateString('tr-TR') + ' ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+    olusturma_tarihi:
+      new Date().toLocaleDateString('tr-TR') +
+      ' ' +
+      new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
     tahmini_teslimat: girdi.tahminiTeslimat || '40-50 dk'
   };
 
-  // 1. Her zaman yerel depoya anında kaydet
+  // 1. Önce PHP API stok kilitlemeli atomik sipariş ucuna gönder (X-Api-Key gönderilmez)
+  const atomikSonuc = await mariaDbSiparisOlusturAtomik(yeniSiparisKaydi, {
+    yetkiliMi: false
+  });
+  if (!atomikSonuc.basarili) {
+    throw new Error(atomikSonuc.mesaj || 'Stok kilitleme sırasında sipariş oluşturulamadı.');
+  }
+
+  // 2. Atomik kayıt onaylandıktan sonra yerel depoya kaydet ve canlı olayları yayınla
   yerelSiparisKaydet(yeniSiparisKaydi);
 
   if (girdi.kuponKodu) {
@@ -122,14 +145,11 @@ export async function veritabaninaSiparisOlustur(
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('afyon_siparis_eklendi', { detail: yeniSiparisKaydi }));
     window.dispatchEvent(new CustomEvent('afyon_yeni_mutfak_siparisi', { detail: yeniSiparisKaydi }));
-    window.dispatchEvent(new CustomEvent('afyon_siparis_durum_degisti', { detail: { siparisKimligi: yeniSiparisKaydi.id, durum: 'beklemede' } }));
-  }
-
-  // 2. MariaDB siparişler koleksiyonuna kaydet
-  try {
-    await mariaDbBelgeKaydet('siparisler', yeniSiparisKaydi.id, yeniSiparisKaydi);
-  } catch (dbHata) {
-    console.warn('MariaDB sipariş kaydetme uyarısı:', dbHata);
+    window.dispatchEvent(
+      new CustomEvent('afyon_siparis_durum_degisti', {
+        detail: { siparisKimligi: yeniSiparisKaydi.id, durum: 'beklemede' }
+      })
+    );
   }
 
   return yeniSiparisKaydi;

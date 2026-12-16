@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { CANLI_POLLING_MS, mariaDbSorguDinle } from '@/src/veritabani/MariaDbIstemcisi';
+import { CANLI_POLLING_MS, mariaDbAktifSiparislerDinle } from '@/src/veritabani/MariaDbIstemcisi';
 import { mutfakZiliCal } from './MutfakZilServisi';
 import { mutfakTeslimZiliCal } from '@/src/MalzemeCekmeceleri/MutfakTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
@@ -66,7 +66,7 @@ export function useMutfakBildirimleri(mutfakId: string) {
       if (!sip) return;
       const sipMutfak = sip.mutfak_id || sip.mutfakId;
       const buMutfagaMi = !sipMutfak || sipMutfak === mutfakId || mutfakId === 'm1' || sipMutfak === 'm1';
-      
+
       if (buMutfagaMi) {
         yeniSiparisBildir(sip);
       }
@@ -85,10 +85,9 @@ export function useMutfakBildirimleri(mutfakId: string) {
     window.addEventListener('afyon_yeni_mutfak_siparisi', yerelOlayDinle);
     window.addEventListener('afyon_siparis_durum_degisti', durumDinle);
 
-    // 2. Canlı MariaDB Dinleyicisi (yalnızca ilgili durumlar, sekme gizliyken durur)
-    const abonelikDurdur = mariaDbSorguDinle<any>(
-      'siparisler',
-      { alan: 'durum', degerler: ['hazirlaniyor', 'teslim_edildi'], maks: 30 },
+    // 2. Canlı Aktif Sipariş Dinleyicisi (islem=aktif_siparisler_getir + son_zaman, arka planda kesintisiz)
+    const abonelikDurdur = mariaDbAktifSiparislerDinle<any>(
+      { koleksiyon: 'siparisler', mutfakId, maks: 60 },
       (liste) => {
         if (!Array.isArray(liste)) return;
 
@@ -120,7 +119,8 @@ export function useMutfakBildirimleri(mutfakId: string) {
           if (bilinenSiparisIdleri.current.has(s.id)) return false;
           const sipMutfak = s.mutfak_id || s.mutfakId;
           const buMutfagaMi = !sipMutfak || sipMutfak === mutfakId || mutfakId === 'm1' || sipMutfak === 'm1';
-          return buMutfagaMi && (s.durum === 'hazirlaniyor' || !s.durum);
+          const durum = String(s.durum || '').toLowerCase();
+          return buMutfagaMi && (durum === 'beklemede' || durum === 'hazirlaniyor' || !durum);
         });
 
         if (yeniGelenler.length > 0) {

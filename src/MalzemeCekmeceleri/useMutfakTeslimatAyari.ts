@@ -29,7 +29,9 @@ export const useMutfakTeslimatAyari = (mutfakId: string) => {
   useEffect(() => {
     const yukle = async () => {
       try {
-        const fbAyar = await mariaDbBelgeGetir<any>('sistem_ayarlari', belgeId);
+        const fbAyar = await mariaDbBelgeGetir<any>('sistem_ayarlari', belgeId, {
+          yetkiliMi: false
+        });
         if (fbAyar && fbAyar.minSiparisTutari) {
           setAyar(fbAyar);
           localStorage.setItem(anahtar, JSON.stringify(fbAyar));

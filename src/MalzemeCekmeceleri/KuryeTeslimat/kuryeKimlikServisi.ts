@@ -8,7 +8,7 @@ import { telefonGecerliMi } from '@/src/MalzemeCekmeceleri/Dogrulama/telefonDogr
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { kuryeKayitSozlesmeleriniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import {
-  firestoreSozlesmeleriGetir,
+  merkeziSozlesmeleriGetir,
   hukukiSozlesmeleriGetir,
   sozlesmeEkranUygunMu
 } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
@@ -493,7 +493,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
   const tumSozlesmeler =
     onbellekSozlesmeler.length > 0
       ? onbellekSozlesmeler
-      : await firestoreSozlesmeleriGetir();
+      : await merkeziSozlesmeleriGetir();
   const gecerliSozlesmeler = tumSozlesmeler.filter((s) =>
     sozlesmeEkranUygunMu(s, 'kurye_basvuru')
   );

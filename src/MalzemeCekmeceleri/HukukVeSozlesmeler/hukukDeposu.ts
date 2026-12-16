@@ -180,7 +180,7 @@ export function sozlesmeleriCanliDinle(
 /**
  * Tek seferlik MariaDB `sozlesmeler` okuma yardımcısı.
  */
-export async function firestoreSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
+export async function merkeziSozlesmeleriGetir(): Promise<HukukiSozlesme[]> {
   eskiYerelSozlesmeOnbelleginiTemizle();
 
   try {
@@ -214,7 +214,7 @@ export const hukukiSozlesmeleriGetir = (): Record<string, HukukiSozlesme> => {
 export const hukukiSozlesmeleriCanliSenkronizeEt = async (): Promise<
   Record<string, HukukiSozlesme>
 > => {
-  await firestoreSozlesmeleriGetir();
+  await merkeziSozlesmeleriGetir();
   return { ...bellektekiSozlesmeler };
 };
 
