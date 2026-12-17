@@ -58,7 +58,11 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   const asama = (paket.asama || '').toLowerCase();
 
   const benimUzerimde = paket.kurye_id === kuryeId;
-  const mutfaktanAlindi = durum === 'yolda' || asama === 'kuryede' || asama === 'kurye_geliyor_musteriye';
+  const mutfaktanAlindi =
+    durum === 'yolda' ||
+    durum === 'kuryede' ||
+    asama === 'kuryede' ||
+    asama === 'kurye_geliyor_musteriye';
 
   const handlePaketAl = async () => {
     if (islemde) return;

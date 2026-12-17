@@ -474,3 +474,62 @@ export async function subeSiparisStokIadeEtTransaction(siparisId: string): Promi
     return false;
   }
 }
+
+export type SubeSiparisDurum =
+  | 'beklemede'
+  | 'hazirlaniyor'
+  | 'teslime_hazir'
+  | 'kuryede'
+  | 'yolda'
+  | 'teslim_edildi'
+  | 'iptal';
+
+/**
+ * 5. Şube / Admin tarafından durum değişikliği (`teslime_hazir`, `kuryede`, `teslim_edildi`, `iptal`)
+ *    ve `kurye_id` atamasını doğrudan `islem=belge_kaydet` ile gönderir (sunucu yanıtı bekletmeden anında FCM push tetikler).
+ */
+export async function subeSiparisDurumuGuncelle(
+  siparisId: string,
+  yeniDurum: SubeSiparisDurum,
+  kuryeBilgi?: {
+    kuryeId?: string;
+    kuryeAdi?: string;
+    kuryeTelefon?: string;
+  }
+): Promise<{ basarili: boolean; mesaj: string }> {
+  try {
+    const mevcut = await subeSiparisiBul(siparisId);
+    const hedefId = mevcut?.id || siparisId;
+    if (!hedefId) {
+      return { basarili: false, mesaj: 'Şube sipariş kimliği bulunamadı.' };
+    }
+
+    const simdiIso = new Date().toISOString();
+    const guncelAlanlar: Record<string, any> = {
+      durum: yeniDurum,
+      guncellenme_zamani: simdiIso,
+      ...(kuryeBilgi?.kuryeId ? { kurye_id: kuryeBilgi.kuryeId } : {}),
+      ...(kuryeBilgi?.kuryeAdi ? { kurye_adi: kuryeBilgi.kuryeAdi } : {}),
+      ...(kuryeBilgi?.kuryeTelefon ? { kurye_telefon: String(kuryeBilgi.kuryeTelefon).trim() } : {}),
+      ...(yeniDurum === 'teslim_edildi' ? { teslim_tarihi: simdiIso } : {})
+    };
+
+    const kaydedildi = await mariaDbBelgeKaydet(
+      'sube_siparisleri',
+      hedefId,
+      guncelAlanlar,
+      true
+    );
+
+    if (!kaydedildi) {
+      return { basarili: false, mesaj: 'Şube sipariş durumu sunucuya kaydedilemedi.' };
+    }
+
+    return { basarili: true, mesaj: 'Şube sipariş durumu güncellendi.' };
+  } catch (hata: any) {
+    return {
+      basarili: false,
+      mesaj: hata?.message || 'Şube sipariş durumu güncellenirken hata oluştu.'
+    };
+  }
+}

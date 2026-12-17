@@ -3,6 +3,7 @@ package com.afyonevlezzetleri.kurye;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -49,8 +50,13 @@ public class MainActivity extends Activity {
     public static final String OZEL_ZIL_DOSYASI = "ozel_zil_sesi.audio";
 
     private static final int IZIN_ISTEK_KODU = 1042;
+    private static final int PIL_IZIN_ISTEK_KODU = 1043;
+    private static final int TAM_EKRAN_IZIN_ISTEK_KODU = 1044;
     private static final String UYGULAMA_YEREL_KONAK = "appassets.androidplatform.net";
     private static final String BASLANGIC_ADRESI = "https://appassets.androidplatform.net/index.html";
+
+    private static boolean pilOptimizasyonuIstendiBuOturum = false;
+    private static boolean tamEkranIzniIstendiBuOturum = false;
 
     private WebView webGorunumu;
 
@@ -222,6 +228,59 @@ public class MainActivity extends Activity {
         }
         if (!istenecekler.isEmpty()) {
             requestPermissions(istenecekler.toArray(new String[0]), IZIN_ISTEK_KODU);
+        } else {
+            siradakiSistemIzniniKontrolEt();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int istekKodu, String[] izinler, int[] sonuclar) {
+        super.onRequestPermissionsResult(istekKodu, izinler, sonuclar);
+        if (istekKodu == IZIN_ISTEK_KODU) {
+            siradakiSistemIzniniKontrolEt();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int istekKodu, int sonucKodu, Intent veri) {
+        super.onActivityResult(istekKodu, sonucKodu, veri);
+        if (istekKodu == PIL_IZIN_ISTEK_KODU) {
+            siradakiSistemIzniniKontrolEt();
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private void siradakiSistemIzniniKontrolEt() {
+        if (!pilOptimizasyonuIstendiBuOturum) {
+            PowerManager gucYonetimi = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (gucYonetimi != null && !gucYonetimi.isIgnoringBatteryOptimizations(getPackageName())) {
+                pilOptimizasyonuIstendiBuOturum = true;
+                try {
+                    Intent pilIntent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    pilIntent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(pilIntent, PIL_IZIN_ISTEK_KODU);
+                    return;
+                } catch (Exception ignored) {
+                    // Cihaz pil optimizasyonu ekranını desteklemiyorsa bir sonraki adıma geç
+                }
+            } else {
+                pilOptimizasyonuIstendiBuOturum = true;
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= 34 && !tamEkranIzniIstendiBuOturum) {
+            NotificationManager bildirimYoneticisi = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (bildirimYoneticisi != null && !bildirimYoneticisi.canUseFullScreenIntent()) {
+                tamEkranIzniIstendiBuOturum = true;
+                try {
+                    Intent tamEkranIntent = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+                    tamEkranIntent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(tamEkranIntent, TAM_EKRAN_IZIN_ISTEK_KODU);
+                } catch (Exception ignored) {
+                }
+            } else {
+                tamEkranIzniIstendiBuOturum = true;
+            }
         }
     }
 
@@ -367,10 +426,13 @@ public class MainActivity extends Activity {
         @SuppressLint("BatteryLife")
         public void pilOptimizasyonuIste() {
             if (pilMuafiyetiVarMi()) return;
-            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-            intent.setData(Uri.parse("package:" + aktivite.getPackageName()));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            aktivite.startActivity(intent);
+            try {
+                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(Uri.parse("package:" + aktivite.getPackageName()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                aktivite.startActivity(intent);
+            } catch (Exception ignored) {
+            }
         }
 
         @JavascriptInterface

@@ -1,4 +1,4 @@
-import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getMessaging,
   getToken,
@@ -10,6 +10,10 @@ import {
 import { mariaDbFcmTokenKaydet } from './MariaDbIstemcisi';
 import { kuryeZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
 import { mutfakZiliCal } from '@/src/MalzemeCekmeceleri/Mutfak/MutfakZilServisi';
+import {
+  masaustuBildirimGonder,
+  patronZilSesiCal
+} from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 
 export const YENI_FCM_AYARLARI = {
   apiKey: 'AIzaSyA51ZkBX48fqkZMVeFzojgDIOXkgdVZRW0',
@@ -65,6 +69,21 @@ export function rolIcinFcmTabloBelirle(
   return 'kullanicilar';
 }
 
+export function fcmHedefIdCozumle(
+  rol: FcmHedefRol | undefined,
+  kayit: Record<string, any> | null | undefined
+): string {
+  if (!kayit || typeof kayit !== 'object') return '';
+  const tablo = rolIcinFcmTabloBelirle(rol);
+  if (tablo === 'mutfaklar') {
+    return String(kayit.mutfak_id || kayit.id || kayit.kimlik || '').trim();
+  }
+  if (tablo === 'gel_al_subeleri') {
+    return String(kayit.sube_id || kayit.id || kayit.kimlik || '').trim();
+  }
+  return String(kayit.id || kayit.kullanici_id || kayit.kimlik || '').trim();
+}
+
 export function fcmKendiAlanAdimizdaMi(): boolean {
   if (typeof window === 'undefined') return false;
   const { protocol, hostname } = window.location;
@@ -96,7 +115,8 @@ async function fcmServisIscisiniKaydet(): Promise<ServiceWorkerRegistration | nu
 
 function bildirimSesliUyarisiTetikle(
   payload: MessagePayload | Record<string, any>,
-  rol?: FcmHedefRol
+  rol?: FcmHedefRol,
+  arkaPlandanGeldiMi: boolean = false
 ): void {
   const veri = (payload as any)?.data || {};
   const bildirim = (payload as any)?.notification || {};
@@ -111,12 +131,27 @@ function bildirimSesliUyarisiTetikle(
       'Bekleyen yeni bir sipariş veya teslimat görevi var.'
   );
 
-  const tablo = rolIcinFcmTabloBelirle(rol || veri.rol);
+  const etkinRol = String(rol || veri.rol || '').trim().toLowerCase();
+  const tablo = rolIcinFcmTabloBelirle(etkinRol);
+
   if (tablo === 'mutfaklar') {
     mutfakZiliCal(baslik, detay);
     return;
   }
-  kuryeZiliCal(baslik, detay, { kesintisiz: true, sureSn: 20 });
+
+  if (etkinRol === 'admin' || etkinRol === 'patron' || etkinRol === 'super_admin') {
+    patronZilSesiCal();
+    if (!arkaPlandanGeldiMi) {
+      masaustuBildirimGonder(baslik, detay);
+    }
+    return;
+  }
+
+  kuryeZiliCal(baslik, detay, {
+    kesintisiz: true,
+    sureSn: 20,
+    bildirimGosterme: arkaPlandanGeldiMi
+  });
 }
 
 function onPlanVeArkaPlanMesajlariniDinle(messaging: Messaging, rol?: FcmHedefRol): void {
@@ -126,7 +161,7 @@ function onPlanVeArkaPlanMesajlariniDinle(messaging: Messaging, rol?: FcmHedefRo
   }
 
   onPlanDinleyiciKapat = onMessage(messaging, (payload) => {
-    bildirimSesliUyarisiTetikle(payload, rol);
+    bildirimSesliUyarisiTetikle(payload, rol, false);
   });
 
   if (!swMesajDinleyiciBaglandi && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -135,7 +170,7 @@ function onPlanVeArkaPlanMesajlariniDinle(messaging: Messaging, rol?: FcmHedefRo
       const veri = olay.data;
       if (!veri || typeof veri !== 'object') return;
       if (veri.type === 'FCM_ARKA_PLAN_BILDIRIMI' && veri.payload) {
-        bildirimSesliUyarisiTetikle(veri.payload, rol);
+        bildirimSesliUyarisiTetikle(veri.payload, rol, true);
       }
     });
   }
@@ -222,7 +257,7 @@ export function fcmOnPlanDinleyiciBaslat(rol?: FcmHedefRol): void {
   isSupported()
     .then((destekli) => {
       if (!destekli) return;
-      const app = getApps().find((a) => a.name === FCM_APP_ADI) || getApp(FCM_APP_ADI);
+      const app = fcmUygulamasiniGetir();
       const messaging = getMessaging(app);
       onPlanVeArkaPlanMesajlariniDinle(messaging, rol);
     })

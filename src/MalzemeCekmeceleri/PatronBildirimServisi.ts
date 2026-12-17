@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import {
   CANLI_POLLING_MS,
+  mariaDbAktifSiparislerDinle,
   mariaDbBelgeKaydet,
-  mariaDbBelgeSil,
-  mariaDbKoleksiyonDinle
+  mariaDbBelgeSil
 } from '@/src/veritabani/MariaDbIstemcisi';
 
 export type PatronBildirimTuru = 
@@ -239,17 +239,17 @@ export function usePatronBildirimleri() {
   useEffect(() => {
     let aktif = true;
 
-    // 1. Canlı MariaDB dinle (sekme gizliyken duran 7 sn polling, en fazla 50 kayıt)
-    const abonelikDurdur = mariaDbKoleksiyonDinle<PatronBildirimi>(
-      'patron_bildirimleri',
+    // 1. Canlı MariaDB dinle (islem=aktif_siparisler_getir + son_zaman imleci, 1 sn yoklama, arka planda kesintisiz)
+    const abonelikDurdur = mariaDbAktifSiparislerDinle<PatronBildirimi>(
+      { koleksiyon: 'patron_bildirimleri', maks: 50 },
       (fbBildirimler) => {
         if (!aktif) return;
         if (fbBildirimler && Array.isArray(fbBildirimler)) {
-          fbBildirimler.sort((a, b) => (b.id > a.id ? 1 : -1));
+          const sirali = [...fbBildirimler].sort((a, b) => (b.id > a.id ? 1 : -1));
 
           // İlk yükleme sonrası gelen GERÇEK YENİ bildirim varsa zil çal ve masaüstüne bildir
           if (ilkYuklemeBittiRef.current) {
-            const yeniOlanlar = fbBildirimler.filter(b => !bilinenIdlerRef.current.has(b.id) && !b.okundu_mu);
+            const yeniOlanlar = sirali.filter(b => !bilinenIdlerRef.current.has(b.id) && !b.okundu_mu);
             if (yeniOlanlar.length > 0) {
               patronZilSesiCal();
               const enSon = yeniOlanlar[0];
@@ -259,17 +259,16 @@ export function usePatronBildirimleri() {
             }
           }
 
-          fbBildirimler.forEach(b => bilinenIdlerRef.current.add(b.id));
+          sirali.forEach(b => bilinenIdlerRef.current.add(b.id));
           ilkYuklemeBittiRef.current = true;
-          setBildirimler(fbBildirimler);
+          setBildirimler(sirali);
           try {
-            localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(fbBildirimler));
+            localStorage.setItem(YEREL_PATRON_BILDIRIMLERI_KEY, JSON.stringify(sirali));
           } catch {}
         } else {
           ilkYuklemeBittiRef.current = true;
         }
       },
-      50,
       CANLI_POLLING_MS
     );
 

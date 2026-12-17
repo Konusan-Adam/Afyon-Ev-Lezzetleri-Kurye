@@ -105,7 +105,7 @@ export const useKuryeCanliPaketler = (
       (liste) => {
         aktifHavuzRef.current = (liste || []).filter((s) => {
           const d = String(s?.durum || '').toLowerCase();
-          return d === 'paketlendi' || d === 'yolda';
+          return d === 'paketlendi' || d === 'teslime_hazir' || d === 'yolda' || d === 'kuryede';
         });
         listeleriBirlestir();
       },
@@ -183,7 +183,9 @@ export const useKuryeCanliPaketler = (
 
     const hazirMi =
       durum === 'paketlendi' ||
+      durum === 'teslime_hazir' ||
       durum === 'yolda' ||
+      durum === 'kuryede' ||
       asama === 'paketlendi' ||
       asama === 'kurye_geliyor' ||
       asama === 'kuryede';

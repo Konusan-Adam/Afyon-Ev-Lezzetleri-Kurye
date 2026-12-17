@@ -8,7 +8,10 @@ import {
   type KuryeKayitBilgisi,
   type KuryeKimlikSonucu
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
-import { fcmBildirimIzniveTokenKaydet } from '@/src/veritabani/FcmBildirimServisi';
+import {
+  fcmBildirimIzniveTokenKaydet,
+  fcmHedefIdCozumle
+} from '@/src/veritabani/FcmBildirimServisi';
 
 export type PanelTipi = 'vitrin' | 'patron' | 'musteri' | 'mutfak' | 'kurye';
 
@@ -109,10 +112,13 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
       setAktifKullanici(sonuc.kullanici);
       setPencereAcik(false);
       setGoruntulenenPanel('kurye');
-      fcmBildirimIzniveTokenKaydet({
-        rol: 'kurye',
-        hedefId: String(sonuc.kullanici.kimlik || sonuc.kullanici.id || '')
-      }).catch(() => {});
+      const hedefId = fcmHedefIdCozumle(sonuc.kullanici.rol || 'kurye', sonuc.kullanici);
+      if (hedefId) {
+        fcmBildirimIzniveTokenKaydet({
+          rol: sonuc.kullanici.rol || 'kurye',
+          hedefId
+        }).catch(() => {});
+      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('afyon_oturum_degisti', { detail: { aktifKullanici: sonuc.kullanici } })
@@ -138,10 +144,13 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
       setAktifKullanici(sonuc.kullanici);
       setPencereAcik(false);
       setGoruntulenenPanel('kurye');
-      fcmBildirimIzniveTokenKaydet({
-        rol: 'kurye',
-        hedefId: String(sonuc.kullanici.kimlik || sonuc.kullanici.id || '')
-      }).catch(() => {});
+      const hedefId = fcmHedefIdCozumle(sonuc.kullanici.rol || 'kurye', sonuc.kullanici);
+      if (hedefId) {
+        fcmBildirimIzniveTokenKaydet({
+          rol: sonuc.kullanici.rol || 'kurye',
+          hedefId
+        }).catch(() => {});
+      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent('afyon_oturum_degisti', { detail: { aktifKullanici: sonuc.kullanici } })

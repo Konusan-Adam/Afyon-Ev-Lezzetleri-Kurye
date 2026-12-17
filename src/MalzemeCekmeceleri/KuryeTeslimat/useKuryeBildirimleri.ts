@@ -78,9 +78,10 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
         { koleksiyon: 'siparisler', kuryeId, maks: 40 },
         (tumAktif) => {
           if (!Array.isArray(tumAktif)) return;
-          const liste = tumAktif.filter(
-            (s) => String(s?.durum || '').toLowerCase() === 'paketlendi'
-          );
+          const liste = tumAktif.filter((s) => {
+            const d = String(s?.durum || '').toLowerCase();
+            return d === 'paketlendi' || d === 'teslime_hazir';
+          });
 
           if (ilkYukleme.current) {
             liste.forEach((s) => {
@@ -116,9 +117,10 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
   useEffect(() => {
     if (!paylasimliListeAktif || !Array.isArray(hazirPaketler)) return;
 
-    const paketlenenler = hazirPaketler.filter(
-      (s) => (s?.durum || '').toLowerCase() === 'paketlendi'
-    );
+    const paketlenenler = hazirPaketler.filter((s) => {
+      const d = (s?.durum || '').toLowerCase();
+      return d === 'paketlendi' || d === 'teslime_hazir';
+    });
 
     if (ilkYukleme.current) {
       paketlenenler.forEach((s) => {

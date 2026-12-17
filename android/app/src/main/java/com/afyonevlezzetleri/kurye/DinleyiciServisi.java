@@ -29,8 +29,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -48,7 +52,7 @@ public class DinleyiciServisi extends Service {
     public static final String EKSTRA_KESINTISIZ = "kesintisiz";
     public static final String EKSTRA_SURE_SN = "sure_sn";
 
-    private static final String MARIADB_API_SORGULA_URL = "https://api.afyonevlezzetleri.com.tr/api.php?islem=sorgula";
+    private static final String MARIADB_API_TABAN_URL = "https://api.afyonevlezzetleri.com.tr/api.php";
     private static final String VARSAYILAN_PHP_API_ANAHTARI = "5v2rJMA9-afyonevlezzetleri-5v2rJMA9";
 
     private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
@@ -60,6 +64,7 @@ public class DinleyiciServisi extends Service {
     private ScheduledExecutorService zamanlayici;
     private final Set<String> bilinenSiparisler = new HashSet<>();
     private final Set<String> bilinenIptaller = new HashSet<>();
+    private final Map<String, String> sonZamanHaritasi = new HashMap<>();
     private final Handler anaIsParcacigi = new Handler(Looper.getMainLooper());
     private MediaPlayer aktifCalar;
     private String phpApiAnahtari = VARSAYILAN_PHP_API_ANAHTARI;
@@ -335,42 +340,70 @@ public class DinleyiciServisi extends Service {
                 return;
             }
             SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
-            String aktifKuryeId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+            String aktifKimlik = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+            String aktifRol = tercihler.getString(MainActivity.ANAHTAR_ROL, "kurye");
             boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
-            if (aktifKuryeId == null || aktifKuryeId.trim().isEmpty() || !gorevde) {
+            if (aktifKimlik == null || aktifKimlik.trim().isEmpty() || !gorevde) {
                 return;
             }
-            koleksiyonKontrolEt("siparisler", "paketlendi", aktifKuryeId, false);
-            koleksiyonKontrolEt("sube_siparisleri", "teslime_hazir", aktifKuryeId, true);
-        }, 5, 10, TimeUnit.SECONDS);
+
+            String temizKimlik = aktifKimlik.trim();
+            String temizRol = aktifRol != null ? aktifRol.trim().toLowerCase(Locale.ROOT) : "kurye";
+
+            if ("mutfak".equals(temizRol)
+                || "ev_mutfagi".equals(temizRol)
+                || "restoran".equals(temizRol)
+                || "asci".equals(temizRol)) {
+                aktifSiparisleriKontrolEt("siparisler", "mutfak_id", temizKimlik, false, temizRol);
+            } else if ("sube".equals(temizRol)
+                || "gel_al_subesi".equals(temizRol)
+                || "sube_yoneticisi".equals(temizRol)) {
+                aktifSiparisleriKontrolEt("sube_siparisleri", "sube_id", temizKimlik, true, temizRol);
+            } else if ("admin".equals(temizRol)
+                || "patron".equals(temizRol)
+                || "super_admin".equals(temizRol)) {
+                aktifSiparisleriKontrolEt("siparisler", null, null, false, temizRol);
+                aktifSiparisleriKontrolEt("sube_siparisleri", null, null, true, temizRol);
+            } else {
+                aktifSiparisleriKontrolEt("siparisler", "kurye_id", temizKimlik, false, temizRol);
+                aktifSiparisleriKontrolEt("sube_siparisleri", "kurye_id", temizKimlik, true, temizRol);
+            }
+        }, 3, 5, TimeUnit.SECONDS);
     }
 
-    private void koleksiyonKontrolEt(
+    private void aktifSiparisleriKontrolEt(
         String koleksiyonAdi,
-        String hazirDurum,
-        String aktifKuryeId,
-        boolean subeSiparisiMi
+        String filtreAlani,
+        String filtreDegeri,
+        boolean subeSiparisiMi,
+        String aktifRol
     ) {
         HttpURLConnection baglanti = null;
         try {
-            String govde = new JSONObject()
-                .put("koleksiyon", koleksiyonAdi)
-                .put("alan", "durum")
-                .put("deger", hazirDurum)
-                .put("maks", 10)
-                .toString();
-            byte[] govdeBayt = govde.getBytes(StandardCharsets.UTF_8);
+            StringBuilder urlKurucu = new StringBuilder(MARIADB_API_TABAN_URL)
+                .append("?islem=aktif_siparisler_getir")
+                .append("&koleksiyon=").append(URLEncoder.encode(koleksiyonAdi, "UTF-8"))
+                .append("&maks=60");
 
-            baglanti = (HttpURLConnection) new URL(MARIADB_API_SORGULA_URL).openConnection();
-            baglanti.setRequestMethod("POST");
-            baglanti.setDoOutput(true);
-            baglanti.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            if (filtreAlani != null && filtreDegeri != null && !filtreDegeri.trim().isEmpty()) {
+                urlKurucu.append("&")
+                    .append(URLEncoder.encode(filtreAlani, "UTF-8"))
+                    .append("=")
+                    .append(URLEncoder.encode(filtreDegeri.trim(), "UTF-8"));
+            }
+
+            String oncekiSonZaman = sonZamanHaritasi.get(koleksiyonAdi);
+            if (oncekiSonZaman != null && !oncekiSonZaman.isEmpty()) {
+                urlKurucu.append("&son_zaman=").append(URLEncoder.encode(oncekiSonZaman, "UTF-8"));
+            }
+
+            baglanti = (HttpURLConnection) new URL(urlKurucu.toString()).openConnection();
+            baglanti.setRequestMethod("GET");
+            baglanti.setRequestProperty("Accept", "application/json");
             baglanti.setRequestProperty("X-Api-Key", phpApiAnahtari);
             baglanti.setConnectTimeout(8000);
             baglanti.setReadTimeout(8000);
-            try (java.io.OutputStream cikti = baglanti.getOutputStream()) {
-                cikti.write(govdeBayt);
-            }
+
             if (baglanti.getResponseCode() != HttpURLConnection.HTTP_OK) return;
 
             StringBuilder yanit = new StringBuilder();
@@ -383,7 +416,24 @@ public class DinleyiciServisi extends Service {
 
             JSONObject yanitObj = new JSONObject(yanit.toString());
             if (!"basarili".equals(yanitObj.optString("durum", ""))) return;
-            JSONArray veriler = yanitObj.optJSONArray("veriler");
+
+            String sunucuZamani = metinAlaniOku(yanitObj, "sunucu_zamani");
+            if (sunucuZamani.isEmpty()) {
+                sunucuZamani = metinAlaniOku(yanitObj, "son_zaman");
+            }
+            if (!sunucuZamani.isEmpty()) {
+                sonZamanHaritasi.put(koleksiyonAdi, sunucuZamani);
+            }
+
+            // degisiklik_var === false ise hiçbir değişiklik yoktur; gereksiz bildirim veya zil tetikleme
+            if (yanitObj.has("degisiklik_var") && !yanitObj.optBoolean("degisiklik_var", true)) {
+                return;
+            }
+
+            JSONArray veriler = yanitObj.optJSONArray(koleksiyonAdi);
+            if (veriler == null) veriler = yanitObj.optJSONArray("veriler");
+            if (veriler == null) veriler = yanitObj.optJSONArray("siparisler");
+            if (veriler == null) veriler = yanitObj.optJSONArray("data");
             if (veriler == null) return;
 
             for (int i = 0; i < veriler.length(); i++) {
@@ -394,27 +444,60 @@ public class DinleyiciServisi extends Service {
                 if (belgeKimligi.isEmpty()) belgeKimligi = metinAlaniOku(kayit, "belge_id");
                 if (belgeKimligi.isEmpty()) continue;
 
-                String durum = metinAlaniOku(kayit, "durum");
+                String durum = metinAlaniOku(kayit, "durum").toLowerCase(Locale.ROOT);
                 String atananKurye = metinAlaniOku(kayit, "kurye_id");
                 String kod = metinAlaniOku(kayit, "siparis_kodu");
                 if (kod.isEmpty()) kod = "Yeni";
 
-                if (subeSiparisiMi) {
-                    String teslimatTipi = metinAlaniOku(kayit, "teslimat_tipi");
+                boolean mutfakRolu = "mutfak".equals(aktifRol)
+                    || "ev_mutfagi".equals(aktifRol)
+                    || "restoran".equals(aktifRol)
+                    || "asci".equals(aktifRol);
+                boolean subeRolu = "sube".equals(aktifRol)
+                    || "gel_al_subesi".equals(aktifRol)
+                    || "sube_yoneticisi".equals(aktifRol);
+                boolean adminRolu = "admin".equals(aktifRol)
+                    || "patron".equals(aktifRol)
+                    || "super_admin".equals(aktifRol);
+
+                if (subeSiparisiMi && !subeRolu && !adminRolu) {
+                    String teslimatTipi = metinAlaniOku(kayit, "teslimat_tipi").toLowerCase(Locale.ROOT);
                     if (!teslimatTipi.isEmpty() && !"teslimat".equals(teslimatTipi)) {
                         continue;
                     }
                 }
 
-                boolean kuryeyeAtandi = !aktifKuryeId.isEmpty() && aktifKuryeId.equals(atananKurye);
-                boolean havuzdaHazir = hazirDurum.equals(durum) && (atananKurye.isEmpty() || kuryeyeAtandi);
-
                 String izlemeAnahtari = koleksiyonAdi + ":" + belgeKimligi;
-                if (havuzdaHazir && !bilinenSiparisler.contains(izlemeAnahtari)) {
+                boolean iptalEdildiMi = "iptal".equals(durum) || "iptal_edildi".equals(durum);
+                if (iptalEdildiMi && !bilinenIptaller.contains(izlemeAnahtari)) {
+                    boolean banaAit = filtreDegeri != null && !filtreDegeri.isEmpty() && filtreDegeri.equals(atananKurye);
+                    if (banaAit || adminRolu) {
+                        bilinenIptaller.add(izlemeAnahtari);
+                        alarmTetikle("Sipariş İptal Edildi", "#" + kod + " numaralı görev iptal edildi.", false, 6, false);
+                    }
+                    continue;
+                }
+
+                boolean yeniGorevHazir;
+                if (mutfakRolu) {
+                    yeniGorevHazir = "onay_bekliyor".equals(durum) || "bekliyor".equals(durum) || "yeni".equals(durum);
+                } else if (subeRolu) {
+                    yeniGorevHazir = "onay_bekliyor".equals(durum) || "yeni".equals(durum) || "hazirlaniyor".equals(durum);
+                } else if (adminRolu) {
+                    yeniGorevHazir = "onay_bekliyor".equals(durum) || "paketlendi".equals(durum) || "teslime_hazir".equals(durum);
+                } else {
+                    boolean kuryeyeAtandi = filtreDegeri != null && !filtreDegeri.isEmpty() && filtreDegeri.equals(atananKurye);
+                    boolean paketHazir = "paketlendi".equals(durum) || "teslime_hazir".equals(durum);
+                    yeniGorevHazir = paketHazir && (atananKurye.isEmpty() || kuryeyeAtandi);
+                }
+
+                if (yeniGorevHazir && !bilinenSiparisler.contains(izlemeAnahtari)) {
                     bilinenSiparisler.add(izlemeAnahtari);
-                    String baslik = subeSiparisiMi ? "Yeni Şube Teslimatı Hazır!" : "Yeni Mutfak Paketi Hazır!";
+                    String baslik = (mutfakRolu || subeRolu)
+                        ? "Yeni Sipariş Geldi!"
+                        : (subeSiparisiMi ? "Yeni Şube Teslimatı Hazır!" : "Yeni Mutfak Paketi Hazır!");
                     String adres = metinAlaniOku(kayit, "teslimat_adresi_metni");
-                    String detay = "#" + kod + (adres.isEmpty() ? " teslim alınmayı bekliyor." : " • " + adres);
+                    String detay = "#" + kod + (adres.isEmpty() ? " onay/teslim bekliyor." : " • " + adres);
                     alarmTetikle(baslik, detay, true, 20, false);
                 }
             }

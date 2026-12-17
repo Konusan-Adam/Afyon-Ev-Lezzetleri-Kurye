@@ -61,7 +61,9 @@ export async function kuryePaketiUzerineAl(
     const asama = (siparis.asama || '').toLowerCase();
     const mutfakPaketlediMi =
       durum === 'paketlendi' ||
+      durum === 'teslime_hazir' ||
       durum === 'yolda' ||
+      durum === 'kuryede' ||
       asama === 'paketlendi' ||
       asama === 'kurye_geliyor' ||
       asama === 'kuryede';
@@ -163,6 +165,7 @@ export async function kuryePaketiTeslimAldi(
 
     const mutfakTeslimEttiMi =
       siparis.durum === 'yolda' ||
+      siparis.durum === 'kuryede' ||
       siparis.durum === 'teslim_edildi' ||
       siparis.asama === 'kuryede' ||
       siparis.asama === 'teslim_edildi';

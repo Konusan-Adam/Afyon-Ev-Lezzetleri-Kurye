@@ -28,6 +28,8 @@ export const useMutfakCanliSiparisler = (mutfakId?: string) => {
             d === 'beklemede' ||
             d === 'hazirlaniyor' ||
             d === 'paketlendi' ||
+            d === 'teslime_hazir' ||
+            d === 'kuryede' ||
             d === 'yolda' ||
             d === ''
           );

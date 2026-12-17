@@ -32,6 +32,7 @@ import {
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKonumGonderici';
 import {
   fcmBildirimIzniveTokenKaydet,
+  fcmHedefIdCozumle,
   fcmOnPlanDinleyiciBaslat
 } from '@/src/veritabani/FcmBildirimServisi';
 import { useKuryeBildirimleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeBildirimleri';
@@ -79,7 +80,7 @@ export const KuryePaneli: React.FC = () => {
   const mobilMenuRef = useRef<HTMLDivElement | null>(null);
   const bilgiZamanlayiciRef = useRef<number | null>(null);
 
-  const kuryeId = aktifKullanici?.kimlik || aktifKullanici?.id || 'kurye-1';
+  const kuryeId = aktifKullanici?.id || aktifKullanici?.kimlik || 'kurye-1';
   const kuryeAdi = aktifKullanici?.ad_soyad || 'Kurye';
   const kuryeTelefon = aktifKullanici?.telefon || '';
   const onayBekliyor =
@@ -114,15 +115,17 @@ export const KuryePaneli: React.FC = () => {
 
   // Web Push FCM Token Kaydı ve Ön Plan / Arka Plan Mesaj Dinleyicisi
   useEffect(() => {
-    if (!kuryeId) return;
-    fcmOnPlanDinleyiciBaslat('kurye');
+    const rol = aktifKullanici?.rol || 'kurye';
+    const gercekHedefId = fcmHedefIdCozumle(rol, aktifKullanici as any);
+    if (!gercekHedefId) return;
+    fcmOnPlanDinleyiciBaslat(rol);
     fcmBildirimIzniveTokenKaydet({
-      rol: 'kurye',
-      hedefId: kuryeId
+      rol,
+      hedefId: gercekHedefId
     }).catch((err) => {
       console.warn('Kurye FCM token kaydı uyarısı:', err);
     });
-  }, [kuryeId]);
+  }, [aktifKullanici]);
 
   // Dışarı tıklanınca mobil aksiyon menüsünü kapat
   useEffect(() => {

@@ -2,9 +2,9 @@ export const MARIADB_API_TABAN_URL = 'https://api.afyonevlezzetleri.com.tr/api.p
 
 export const MARIADB_DEGISIM_OLAYI = 'afyon_mariadb_koleksiyon_degisti';
 export const MARIADB_BAGLANTI_OLAYI = 'afyon_mariadb_baglanti_durumu';
-export const CANLI_POLLING_MS = 2500;
+export const CANLI_POLLING_MS = 1000;
 const VARSAYILAN_POLLING_MS = 3000;
-const MIN_POLLING_MS = 2000;
+const MIN_POLLING_MS = 1000;
 const MAKS_POLLING_MS = 30000;
 const API_ZAMAN_ASIMI_MS = 12000;
 
@@ -41,7 +41,7 @@ export interface MariaDbSorguSecenekleri extends MariaDbIstekSecenekleri {
 }
 
 export interface AktifSiparisSorguSecenekleri extends MariaDbIstekSecenekleri {
-  koleksiyon?: 'siparisler' | 'sube_siparisleri';
+  koleksiyon?: 'siparisler' | 'sube_siparisleri' | 'patron_bildirimleri';
   mutfakId?: string;
   subeId?: string;
   kuryeId?: string;
@@ -51,6 +51,7 @@ export interface AktifSiparisSorguSecenekleri extends MariaDbIstekSecenekleri {
 
 export interface AktifSiparisSorguSonucu<T = any> {
   basarili: boolean;
+  degisiklikVar: boolean;
   veriler: T[];
   sonZaman?: string;
   mesaj?: string;
@@ -435,14 +436,21 @@ export async function mariaDbFcmTokenKaydet(
 
 function aktifSiparisKaydiKoleksiyonaUygunMu(
   kayit: any,
-  istenenKoleksiyon?: 'siparisler' | 'sube_siparisleri'
+  istenenKoleksiyon?: 'siparisler' | 'sube_siparisleri' | 'patron_bildirimleri'
 ): boolean {
   if (!kayit || !istenenKoleksiyon) return true;
   const kaynak = String(kayit.kaynak_koleksiyon || kayit.koleksiyon || kayit.tablo || '')
     .trim()
     .toLowerCase();
-  if (kaynak === 'siparisler' || kaynak === 'sube_siparisleri') {
+  if (
+    kaynak === 'siparisler' ||
+    kaynak === 'sube_siparisleri' ||
+    kaynak === 'patron_bildirimleri'
+  ) {
     return kaynak === istenenKoleksiyon;
+  }
+  if (istenenKoleksiyon === 'patron_bildirimleri') {
+    return Boolean(kayit.tur || kayit.baslik || kayit.detay || kayit.okundu_mu !== undefined);
   }
   if (istenenKoleksiyon === 'sube_siparisleri') {
     return Boolean(kayit.sube_id || kayit.sube_adi);
@@ -480,9 +488,11 @@ export async function mariaDbAktifSiparislerGetir<T = any>(
   const sonuc = await getIstek<{
     durum?: string;
     mesaj?: string;
+    degisiklik_var?: boolean;
     veriler?: any[];
     siparisler?: any[];
     sube_siparisleri?: any[];
+    patron_bildirimleri?: any[];
     data?: any[];
     son_zaman?: string;
     sunucu_zamani?: string;
@@ -502,13 +512,32 @@ export async function mariaDbAktifSiparislerGetir<T = any>(
   if (!sonuc || sonuc.durum !== 'basarili') {
     return {
       basarili: false,
+      degisiklikVar: false,
       veriler: [],
       mesaj: sonuc?.mesaj || sonBaglantiHatasi || 'Aktif siparişler alınamadı.'
     };
   }
 
+  const sunucuImleci = sonuc.sunucu_zamani || sonuc.son_zaman;
+  if (sonuc.degisiklik_var === false) {
+    return {
+      basarili: true,
+      degisiklikVar: false,
+      veriler: [],
+      sonZaman: sunucuImleci || secenekler.sonZaman
+    };
+  }
+
   let hamListe: any[] = [];
-  if (secenekler.koleksiyon === 'sube_siparisleri' && Array.isArray(sonuc.sube_siparisleri)) {
+  if (
+    secenekler.koleksiyon === 'patron_bildirimleri' &&
+    Array.isArray(sonuc.patron_bildirimleri)
+  ) {
+    hamListe = sonuc.patron_bildirimleri;
+  } else if (
+    secenekler.koleksiyon === 'sube_siparisleri' &&
+    Array.isArray(sonuc.sube_siparisleri)
+  ) {
     hamListe = sonuc.sube_siparisleri;
   } else if (secenekler.koleksiyon === 'siparisler' && Array.isArray(sonuc.siparisler)) {
     hamListe = sonuc.siparisler;
@@ -528,13 +557,13 @@ export async function mariaDbAktifSiparislerGetir<T = any>(
 
   const normalizeVeriler = hamListe.map((v) => belgeNormalizeEt<T>(v));
   const sonZaman =
-    sonuc.son_zaman ||
-    sonuc.sunucu_zamani ||
+    sunucuImleci ||
     kayitZamaniniCikar(normalizeVeriler) ||
     secenekler.sonZaman;
 
   return {
     basarili: true,
+    degisiklikVar: true,
     veriler: normalizeVeriler,
     sonZaman
   };
@@ -742,6 +771,15 @@ export function mariaDbAktifSiparislerDinle<T = any>(
         return;
       }
 
+      if (sonuc.sonZaman) {
+        sonZaman = sonuc.sonZaman;
+      }
+
+      // degisiklik_var === false döndüğünde mevcut listeyi koru ve gereksiz UI yenilemesi yapma
+      if (ilkYanitAlindi && !sonuc.degisiklikVar) {
+        return;
+      }
+
       for (const kayit of sonuc.veriler as any[]) {
         const anahtar = String(kayit?.id || kayit?.siparis_kodu || kayit?.siparisKodu || '').trim();
         if (!anahtar) continue;
@@ -749,32 +787,39 @@ export function mariaDbAktifSiparislerDinle<T = any>(
         kayitHaritasi.set(anahtar, { ...onceki, ...kayit });
       }
 
-      if (sonuc.sonZaman) {
-        sonZaman = sonuc.sonZaman;
-      }
-
       if (ilkYanitAlindi && sonuc.veriler.length === 0) {
         return;
       }
       ilkYanitAlindi = true;
 
+      if (hedefKoleksiyon === 'patron_bildirimleri' && kayitHaritasi.size > 100) {
+        const siraliAnahtarlar = Array.from(kayitHaritasi.keys()).sort((a, b) =>
+          b.localeCompare(a)
+        );
+        for (const eskiAnahtar of siraliAnahtarlar.slice(100)) {
+          kayitHaritasi.delete(eskiAnahtar);
+        }
+      }
+
       const birlesikListe = Array.from(kayitHaritasi.values()) as T[];
       geriCagirim(birlesikListe);
 
-      // Kapanan siparişleri bir sonraki döngüde haritadan temizle
-      for (const [anahtar, kayit] of kayitHaritasi.entries()) {
-        const durum = String(kayit?.durum || '').toLowerCase();
-        const asama = String(kayit?.asama || '').toLowerCase();
-        if (
-          durum === 'teslim_edildi' ||
-          durum === 'iptal' ||
-          durum === 'iptal_edildi' ||
-          durum === 'reddedildi' ||
-          asama === 'teslim_edildi' ||
-          asama === 'iptal' ||
-          asama === 'iptal_edildi'
-        ) {
-          kayitHaritasi.delete(anahtar);
+      // Sipariş koleksiyonlarında kapanan siparişleri bir sonraki döngüde haritadan temizle
+      if (hedefKoleksiyon !== 'patron_bildirimleri') {
+        for (const [anahtar, kayit] of kayitHaritasi.entries()) {
+          const durum = String(kayit?.durum || '').toLowerCase();
+          const asama = String(kayit?.asama || '').toLowerCase();
+          if (
+            durum === 'teslim_edildi' ||
+            durum === 'iptal' ||
+            durum === 'iptal_edildi' ||
+            durum === 'reddedildi' ||
+            asama === 'teslim_edildi' ||
+            asama === 'iptal' ||
+            asama === 'iptal_edildi'
+          ) {
+            kayitHaritasi.delete(anahtar);
+          }
         }
       }
     },

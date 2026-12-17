@@ -47,22 +47,39 @@ async function siparisBelgeleriniHedefliBul(siparisId: string, siparisKodu?: str
   return Array.from(bulunan.values());
 }
 
+export type MutfakSiparisDurum =
+  | 'beklemede'
+  | 'hazirlaniyor'
+  | 'paketlendi'
+  | 'teslime_hazir'
+  | 'kuryede'
+  | 'yolda'
+  | 'teslim_edildi'
+  | 'iptal';
+
 export async function mutfakSiparisDurumuGuncelle(
   siparisId: string,
-  yeniDurum: 'beklemede' | 'hazirlaniyor' | 'paketlendi' | 'yolda' | 'teslim_edildi',
+  yeniDurum: MutfakSiparisDurum,
   dakika: number,
   ozelAciklama?: string,
-  siparisKodu?: string
+  siparisKodu?: string,
+  kuryeBilgi?: {
+    kuryeId?: string;
+    kuryeAdi?: string;
+    kuryeTelefon?: string;
+  }
 ) {
   const varsayilanAciklama =
     yeniDurum === 'beklemede'
       ? 'Sipariş alındı, mutfağın onaylaması bekleniyor.'
-      : yeniDurum === 'paketlendi'
+      : yeniDurum === 'paketlendi' || yeniDurum === 'teslime_hazir'
       ? `Sipariş paketlendi, kurye çağrıldı. Tahmini ${dakika} dk içinde teslim edilecek.`
-      : yeniDurum === 'yolda'
+      : yeniDurum === 'yolda' || yeniDurum === 'kuryede'
       ? 'Sipariş kuryeye teslim edildi, sıcak şekilde yola çıktı!'
       : yeniDurum === 'teslim_edildi'
       ? 'Sipariş başarıyla teslim edildi. Afiyet olsun!'
+      : yeniDurum === 'iptal'
+      ? 'Sipariş iptal edildi.'
       : `Sipariş mutfakta özenle pişiriliyor. Tahmini pişme: ${dakika} dakika.`;
 
   const aciklama = ozelAciklama && ozelAciklama.trim() ? ozelAciklama.trim() : varsayilanAciklama;
@@ -71,14 +88,16 @@ export async function mutfakSiparisDurumuGuncelle(
       ? 'beklemede'
       : yeniDurum === 'hazirlaniyor'
       ? 'ocakta'
-      : yeniDurum === 'paketlendi'
+      : yeniDurum === 'paketlendi' || yeniDurum === 'teslime_hazir'
       ? 'paketlendi'
-      : yeniDurum === 'yolda'
+      : yeniDurum === 'yolda' || yeniDurum === 'kuryede'
       ? 'kuryede'
+      : yeniDurum === 'iptal'
+      ? 'iptal'
       : 'teslim_edildi';
 
   const simdiIso = new Date().toISOString();
-  const guncellenecekVeri = {
+  const guncellenecekVeri: Record<string, any> = {
     durum: yeniDurum,
     asama: yeniAsama,
     hazirlanmaSuresiDakika: dakika,
@@ -86,8 +105,14 @@ export async function mutfakSiparisDurumuGuncelle(
     durumAciklamasi: aciklama,
     sonGuncelleme: new Date().toLocaleTimeString('tr-TR'),
     guncellenme_zamani: simdiIso,
+    ...(kuryeBilgi?.kuryeId ? { kurye_id: kuryeBilgi.kuryeId } : {}),
+    ...(kuryeBilgi?.kuryeAdi ? { kurye_adi: kuryeBilgi.kuryeAdi } : {}),
+    ...(kuryeBilgi?.kuryeTelefon ? { kurye_telefon: kuryeBilgi.kuryeTelefon } : {}),
     ...(yeniDurum === 'teslim_edildi'
       ? { teslim_tarihi: simdiIso, teslimTarihi: simdiIso, tamamlanma_tarihi: simdiIso }
+      : {}),
+    ...(yeniDurum === 'iptal'
+      ? { iptal_zamani: simdiIso, tamamlanma_tarihi: simdiIso }
       : {})
   };
 
@@ -98,65 +123,83 @@ export async function mutfakSiparisDurumuGuncelle(
     console.warn('MariaDB mutfak sipariş arama hatası:', hata);
   }
 
-  // Sıcak-Soğuk Arşiv Kuralı: teslim_edildi olduğunda ÖNCE MariaDB tamamlanan_siparisler'e yaz ve doğrula
-  if (yeniDurum === 'teslim_edildi') {
-    const hedefBelge = eslesenBelgeler[0] || {
-      id: siparisId,
-      siparis_kodu: siparisKodu || siparisId
-    };
-    const arsivId = String(hedefBelge.id || siparisId || siparisKodu);
-    const arsivBasarili = await mariaDbBelgeKaydet(
-      'tamamlanan_siparisler',
-      arsivId,
-      {
-        ...hedefBelge,
-        ...guncellenecekVeri,
-        id: arsivId,
-        siparis_id: arsivId,
-        siparis_kodu: hedefBelge.siparis_kodu || siparisKodu || arsivId,
-        kaynak_koleksiyon: 'siparisler'
-      },
-      true
-    );
-
-    if (!arsivBasarili) {
-      throw new Error('Teslim edilen sipariş MariaDB tamamlanan_siparisler arşivine yazılamadı.');
-    }
-  }
-
   // 1. Yerel depoyu güncelle
-  yerelSiparisDurumGuncelle(siparisId, yeniDurum, aciklama);
+  yerelSiparisDurumGuncelle(siparisId, yeniDurum, aciklama, guncellenecekVeri);
   if (siparisKodu && siparisKodu !== siparisId) {
-    yerelSiparisDurumGuncelle(siparisKodu, yeniDurum, aciklama);
+    yerelSiparisDurumGuncelle(siparisKodu, yeniDurum, aciklama, guncellenecekVeri);
   }
 
   // 2. Canlı event fırlat
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('afyon_siparis_durum_degisti', {
-        detail: { siparisKimligi: siparisId, siparisKodu, durum: yeniDurum, aciklama, asama: yeniAsama }
+        detail: {
+          siparisKimligi: siparisId,
+          siparisKodu,
+          durum: yeniDurum,
+          aciklama,
+          asama: yeniAsama,
+          ...(kuryeBilgi?.kuryeId ? { kurye_id: kuryeBilgi.kuryeId } : {})
+        }
       })
     );
   }
 
-  // 3. Canlı MariaDB siparisler tablosunu güncelle
-  try {
+  // 3. Canlı MariaDB siparisler tablosunu doğrudan islem=belge_kaydet ile güncelle (anında FCM push tetikler)
+  const canliKayitIslemi = (async () => {
     if (eslesenBelgeler.length > 0) {
-      for (const dbDoc of eslesenBelgeler) {
-        await mariaDbBelgeKaydet('siparisler', dbDoc.id, { ...dbDoc, ...guncellenecekVeri });
-      }
+      await Promise.all(
+        eslesenBelgeler.map((dbDoc) =>
+          mariaDbBelgeKaydet('siparisler', dbDoc.id, { ...dbDoc, ...guncellenecekVeri })
+        )
+      );
     } else if (siparisId) {
       await mariaDbBelgeKaydet('siparisler', siparisId, guncellenecekVeri);
     }
+  })();
 
-    if (yeniDurum === 'paketlendi') {
+  // Sıcak-Soğuk Arşiv Kuralı: teslim_edildi veya iptal olduğunda tamamlanan_siparisler arşivine de eşzamanlı yaz
+  const arsivKayitIslemi =
+    yeniDurum === 'teslim_edildi' || yeniDurum === 'iptal'
+      ? (async () => {
+          const hedefBelge = eslesenBelgeler[0] || {
+            id: siparisId,
+            siparis_kodu: siparisKodu || siparisId
+          };
+          const arsivId = String(hedefBelge.id || siparisId || siparisKodu);
+          const arsivDurum = yeniDurum === 'iptal' ? 'iptal_edildi' : 'teslim_edildi';
+          const arsivBasarili = await mariaDbBelgeKaydet(
+            'tamamlanan_siparisler',
+            arsivId,
+            {
+              ...hedefBelge,
+              ...guncellenecekVeri,
+              durum: arsivDurum,
+              id: arsivId,
+              siparis_id: arsivId,
+              siparis_kodu: hedefBelge.siparis_kodu || siparisKodu || arsivId,
+              kaynak_koleksiyon: 'siparisler'
+            },
+            true
+          );
+
+          if (!arsivBasarili) {
+            console.warn('Tamamlanan sipariş MariaDB tamamlanan_siparisler arşivine yazılamadı.');
+          }
+        })()
+      : Promise.resolve();
+
+  try {
+    await Promise.all([canliKayitIslemi, arsivKayitIslemi]);
+
+    if (yeniDurum === 'paketlendi' || yeniDurum === 'teslime_hazir') {
       patronBildirimiEkle(
         'siparis_durumu',
         'Kurye Çağrıldı! 🚴‍♂️',
         `#${siparisKodu || siparisId} nolu sipariş paketlendi, kurye bekleniyor.`,
         siparisId
       );
-    } else if (yeniDurum === 'yolda') {
+    } else if (yeniDurum === 'yolda' || yeniDurum === 'kuryede') {
       patronBildirimiEkle(
         'siparis_durumu',
         'Paket Kuryeye Teslim Edildi! 🛵',

@@ -55,7 +55,7 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
   const pinKodu = hamPin !== undefined && hamPin !== null ? String(hamPin).trim() : '';
   const durum = (siparis.durum || '').toLowerCase();
   const benimUzerimde = siparis.kurye_id === kuryeId;
-  const yoldaMi = durum === 'yolda';
+  const yoldaMi = durum === 'yolda' || durum === 'kuryede';
 
   const handleKabulEt = async () => {
     setIslemde(true);

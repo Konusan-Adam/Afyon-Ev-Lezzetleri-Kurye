@@ -59,7 +59,13 @@ const yedekKornaCal = (sesSeviyesi: number = 0.7) => {
 export const kuryeZiliCal = (
   baslik?: string,
   detay?: string,
-  ozelSecenek?: { kesintisiz?: boolean; sureSn?: number; zorlaNative?: boolean; sesTestiMi?: boolean }
+  ozelSecenek?: {
+    kesintisiz?: boolean;
+    sureSn?: number;
+    zorlaNative?: boolean;
+    sesTestiMi?: boolean;
+    bildirimGosterme?: boolean;
+  }
 ) => {
   const bildirimBaslik = baslik || 'Yeni Paket Dağıtıma Hazır!';
   const bildirimDetay = detay || 'Mutfakta veya şubede paketlenen yeni sipariş kurye bekliyor.';
@@ -98,7 +104,13 @@ export const kuryeZiliCal = (
   sekmeAlarmiBaslat('🛵 (1) YENİ PAKET HAZIR!');
 
   // Tarayıcı Masaüstü/SW Bildirimi (Android WebView dışında)
-  if (!androidIcinde && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+  if (
+    !ozelSecenek?.bildirimGosterme &&
+    !androidIcinde &&
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    Notification.permission === 'granted'
+  ) {
     const bildirimSecenekleri: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
       body: bildirimDetay,
       icon: '/favicon.png',

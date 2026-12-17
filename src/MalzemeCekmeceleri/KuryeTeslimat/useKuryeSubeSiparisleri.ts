@@ -109,9 +109,10 @@ export const useKuryeSubeSiparisleri = (
         setHavuzSiparisleri(hazirHavuz);
 
         if (kuryeId) {
-          const yoldakiler = (hamListe || []).filter(
-            (s) => s?.durum === 'yolda' && s?.kurye_id === kuryeId
-          );
+          const yoldakiler = (hamListe || []).filter((s) => {
+            const d = String(s?.durum || '').toLowerCase();
+            return (d === 'yolda' || d === 'kuryede') && s?.kurye_id === kuryeId;
+          });
           setBenimAktifSiparislerim(yoldakiler);
         } else {
           setBenimAktifSiparislerim([]);

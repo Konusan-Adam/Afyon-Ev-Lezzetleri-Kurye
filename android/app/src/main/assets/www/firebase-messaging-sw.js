@@ -69,6 +69,7 @@ messaging.onBackgroundMessage((payload) => {
     renotify: true,
     requireInteraction: true,
     silent: false,
+    urgency: 'high',
     vibrate: [450, 150, 450, 150, 600],
     data: {
       ...veri,
