@@ -43,10 +43,27 @@ export function useKuryeKonumYayini({
       return;
     }
 
+    let bataryaSeviyesi = 100;
+    if (typeof navigator !== 'undefined' && 'getBattery' in navigator) {
+      (navigator as any).getBattery?.().then((bat: any) => {
+        if (bat && typeof bat.level === 'number') {
+          bataryaSeviyesi = Math.round(bat.level * 100);
+        }
+      }).catch(() => {});
+    }
+
+    let sonEnlem = 38.7569;
+    let sonBoylam = 30.5387;
+    let sonHiz = 25;
+
     const konumGuncelle = (enlem: number, boylam: number, hizKmh: number = 0) => {
+      sonEnlem = enlem;
+      sonBoylam = boylam;
+      sonHiz = hizKmh;
+
       const simdi = Date.now();
-      // Veritabanı kotasını korumak için en fazla 6 saniyede 1 kez güncelle
-      if (simdi - sonGonderimZamaniRef.current < 6000) return;
+      // Her 5 saniyede bir PHP API üzerinden kurye_konumlari tablosuna güncelleme gönder
+      if (simdi - sonGonderimZamaniRef.current < 5000) return;
       sonGonderimZamaniRef.current = simdi;
 
       setSonKonum({ enlem, boylam });
@@ -62,6 +79,7 @@ export function useKuryeKonumYayini({
         enlem,
         boylam,
         hizKmh,
+        batarya: bataryaSeviyesi,
         aktifSiparisIdleri: aktifPaketIdleriRef.current
       });
     };
@@ -71,20 +89,26 @@ export function useKuryeKonumYayini({
     if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
-          const hiz = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 26;
+          const hiz = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 25;
           konumGuncelle(pos.coords.latitude, pos.coords.longitude, hiz);
         },
         () => {
           setHataMesaji('Cihaz GPS izni bekleniyor veya varsayılan konum devrede.');
-          konumGuncelle(38.7569, 30.5387, 25);
+          konumGuncelle(sonEnlem, sonBoylam, sonHiz);
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 3000 }
       );
     } else {
-      konumGuncelle(38.7569, 30.5387, 25);
+      konumGuncelle(sonEnlem, sonBoylam, sonHiz);
     }
 
+    // Kesintisiz 5-7 saniyede bir periyodik konum yayın fallback interval'i
+    const periyodikInterval = setInterval(() => {
+      konumGuncelle(sonEnlem, sonBoylam, sonHiz);
+    }, 6000);
+
     return () => {
+      clearInterval(periyodikInterval);
       if (watchId !== null && typeof navigator !== 'undefined') {
         navigator.geolocation.clearWatch(watchId);
       }

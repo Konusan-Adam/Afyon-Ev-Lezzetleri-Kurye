@@ -12,6 +12,7 @@ export interface KuryeKonumGonderiVerisi {
   enlem: number;
   boylam: number;
   hizKmh?: number;
+  batarya?: number;
   aktifSiparisIdleri?: string[];
 }
 
@@ -29,6 +30,7 @@ export async function kuryeKonumunuKaydet(
     enlem: veri.enlem,
     boylam: veri.boylam,
     hiz_kmh: veri.hizKmh || 0,
+    batarya: veri.batarya ?? 100,
     guncellenme_zamani: guncelTarih,
     gps_aktif_mi: true,
     durum: 'gorevde'
