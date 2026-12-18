@@ -42,6 +42,7 @@ import { kuryeZiliCal, kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTes
 import { zilAyariniYukle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
 import {
   androidGorevDurumuAyarla,
+  androidKonumProfiliAyarla,
   androidOrtamiMi,
   androidOturumAyarla,
   androidOturumKapat,
@@ -80,7 +81,11 @@ export const KuryePaneli: React.FC = () => {
   const mobilMenuRef = useRef<HTMLDivElement | null>(null);
   const bilgiZamanlayiciRef = useRef<number | null>(null);
 
-  const kuryeId = aktifKullanici?.id || aktifKullanici?.kimlik || 'kurye-1';
+  const temizKuryeTelefonRakam = String(aktifKullanici?.telefon || '').replace(/\D/g, '');
+  const kuryeId =
+    aktifKullanici?.id ||
+    aktifKullanici?.kimlik ||
+    (temizKuryeTelefonRakam ? `tel_${temizKuryeTelefonRakam}` : '');
   const kuryeAdi = aktifKullanici?.ad_soyad || 'Kurye';
   const kuryeTelefon = aktifKullanici?.telefon || '';
   const onayBekliyor =
@@ -171,11 +176,26 @@ export const KuryePaneli: React.FC = () => {
   } = useKuryeSubeSiparisleri(kuryeId, kuryeAdi, kuryeTelefon);
 
   const aktifPaketIdleri = [
-    ...aktifPaketler.map(p => p.id || p.siparis_kodu || p.siparisKodu),
+    ...aktifPaketler
+      .filter((p) => p.kurye_id === kuryeId)
+      .map((p) => p.id || p.siparis_kodu || p.siparisKodu),
     ...aktifSubeSiparisleri
       .filter((s) => s.kurye_id === kuryeId)
       .map((s) => s.id)
-  ];
+  ].filter(Boolean);
+  const ilkAktifSiparisId = aktifPaketIdleri[0] || '';
+
+  useEffect(() => {
+    if (androidIcinde && kuryeId) {
+      androidKonumProfiliAyarla(
+        kuryeTelefon,
+        aktifKullanici?.arac_tipi || 'Motosiklet',
+        aktifKullanici?.plaka || '',
+        ilkAktifSiparisId
+      );
+    }
+  }, [androidIcinde, kuryeId, kuryeTelefon, aktifKullanici?.arac_tipi, aktifKullanici?.plaka, ilkAktifSiparisId]);
+
   const { yayinAktif, sonKonum } = useKuryeKonumYayini({
     kuryeId,
     kuryeAdi,

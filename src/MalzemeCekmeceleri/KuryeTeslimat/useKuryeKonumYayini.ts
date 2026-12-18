@@ -35,35 +35,64 @@ export function useKuryeKonumYayini({
   }, [aktifPaketAnahtari, aktifPaketIdleri]);
 
   useEffect(() => {
-    if (!gorevde) {
+    const temizKuryeId = String(kuryeId || '').trim();
+    if (!gorevde || !temizKuryeId) {
       setYayinAktif(false);
-      if (kuryeId) {
-        kuryeKonumunuPasifYap(kuryeId, 'molada');
+      if (temizKuryeId && !gorevde) {
+        kuryeKonumunuPasifYap(temizKuryeId, 'molada');
       }
       return;
     }
 
     let bataryaSeviyesi = 100;
+    let bataryaNesnesi: any = null;
+    const bataryaGuncelle = () => {
+      if (bataryaNesnesi && typeof bataryaNesnesi.level === 'number') {
+        bataryaSeviyesi = Math.max(0, Math.min(100, Math.round(bataryaNesnesi.level * 100)));
+      }
+    };
     if (typeof navigator !== 'undefined' && 'getBattery' in navigator) {
       (navigator as any).getBattery?.().then((bat: any) => {
-        if (bat && typeof bat.level === 'number') {
-          bataryaSeviyesi = Math.round(bat.level * 100);
-        }
+        bataryaNesnesi = bat;
+        bataryaGuncelle();
+        bat?.addEventListener?.('levelchange', bataryaGuncelle);
       }).catch(() => {});
     }
 
-    let sonEnlem = 38.7569;
-    let sonBoylam = 30.5387;
-    let sonHiz = 25;
+    let sonGercekKonum: {
+      enlem: number;
+      boylam: number;
+      hizKmh: number;
+      dogrulukM: number;
+    } | null = null;
 
-    const konumGuncelle = (enlem: number, boylam: number, hizKmh: number = 0) => {
-      sonEnlem = enlem;
-      sonBoylam = boylam;
-      sonHiz = hizKmh;
+    const konumGuncelle = (
+      enlem: number,
+      boylam: number,
+      hizKmh: number = 0,
+      dogrulukM: number = 0,
+      zorlaGonder: boolean = false
+    ) => {
+      if (
+        !Number.isFinite(enlem) ||
+        !Number.isFinite(boylam) ||
+        enlem === 0 ||
+        boylam === 0 ||
+        Math.abs(enlem) > 90 ||
+        Math.abs(boylam) > 180
+      ) {
+        return;
+      }
+
+      sonGercekKonum = {
+        enlem,
+        boylam,
+        hizKmh: Math.max(0, Math.round(Number(hizKmh) || 0)),
+        dogrulukM: Math.max(0, Math.round(Number(dogrulukM) || 0))
+      };
 
       const simdi = Date.now();
-      // Her 5 saniyede bir PHP API üzerinden kurye_konumlari tablosuna güncelleme gönder
-      if (simdi - sonGonderimZamaniRef.current < 5000) return;
+      if (!zorlaGonder && simdi - sonGonderimZamaniRef.current < 5000) return;
       sonGonderimZamaniRef.current = simdi;
 
       setSonKonum({ enlem, boylam });
@@ -71,44 +100,88 @@ export function useKuryeKonumYayini({
       setHataMesaji(null);
 
       kuryeKonumunuKaydet({
-        kuryeId,
+        kuryeId: temizKuryeId,
         kuryeAdi,
         telefon,
         aracTipi,
         plaka,
         enlem,
         boylam,
-        hizKmh,
+        hizKmh: sonGercekKonum.hizKmh,
         batarya: bataryaSeviyesi,
+        dogrulukM: sonGercekKonum.dogrulukM,
+        tamamlandiMi: false,
         aktifSiparisIdleri: aktifPaketIdleriRef.current
       });
+    };
+
+    const gpsBasarili = (pos: GeolocationPosition, zorlaGonder: boolean = false) => {
+      const hamHiz = pos.coords.speed;
+      const hiz = hamHiz !== null && Number.isFinite(hamHiz) && hamHiz > 0
+        ? Math.round(hamHiz * 3.6)
+        : 0;
+      const dogruluk = pos.coords.accuracy && Number.isFinite(pos.coords.accuracy)
+        ? Math.round(pos.coords.accuracy)
+        : 0;
+      konumGuncelle(pos.coords.latitude, pos.coords.longitude, hiz, dogruluk, zorlaGonder);
     };
 
     let watchId: number | null = null;
 
     if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          const hiz = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 25;
-          konumGuncelle(pos.coords.latitude, pos.coords.longitude, hiz);
-        },
+      navigator.geolocation.getCurrentPosition(
+        (pos) => gpsBasarili(pos, true),
         () => {
-          setHataMesaji('Cihaz GPS izni bekleniyor veya varsayılan konum devrede.');
-          konumGuncelle(sonEnlem, sonBoylam, sonHiz);
+          setHataMesaji('Cihaz GPS sinyali bekleniyor. Lütfen konum iznini açınız.');
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 3000 }
+      );
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => gpsBasarili(pos, false),
+        () => {
+          setHataMesaji('Cihaz GPS izni bekleniyor veya sinyal zayıf.');
         },
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 3000 }
       );
     } else {
-      konumGuncelle(sonEnlem, sonBoylam, sonHiz);
+      setHataMesaji('Cihazda GPS konum servisi bulunamadı.');
     }
 
-    // Kesintisiz 5-7 saniyede bir periyodik konum yayın fallback interval'i
+    // Kurye sabit beklerken dahi Patron haritasında canlı kalması için her 7 sn'de bir son geçerli koordinatı yenile
     const periyodikInterval = setInterval(() => {
-      konumGuncelle(sonEnlem, sonBoylam, sonHiz);
-    }, 6000);
+      if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => gpsBasarili(pos, false),
+          () => {
+            if (sonGercekKonum) {
+              konumGuncelle(
+                sonGercekKonum.enlem,
+                sonGercekKonum.boylam,
+                sonGercekKonum.hizKmh,
+                sonGercekKonum.dogrulukM,
+                false
+              );
+            }
+          },
+          { enableHighAccuracy: true, timeout: 5000, maximumAge: 4000 }
+        );
+      } else if (sonGercekKonum) {
+        konumGuncelle(
+          sonGercekKonum.enlem,
+          sonGercekKonum.boylam,
+          sonGercekKonum.hizKmh,
+          sonGercekKonum.dogrulukM,
+          false
+        );
+      }
+    }, 7000);
 
     return () => {
       clearInterval(periyodikInterval);
+      if (bataryaNesnesi?.removeEventListener) {
+        bataryaNesnesi.removeEventListener('levelchange', bataryaGuncelle);
+      }
       if (watchId !== null && typeof navigator !== 'undefined') {
         navigator.geolocation.clearWatch(watchId);
       }

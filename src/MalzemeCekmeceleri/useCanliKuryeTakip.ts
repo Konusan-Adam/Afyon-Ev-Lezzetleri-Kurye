@@ -47,7 +47,10 @@ export function useCanliKuryeTakip(siparisKodu: string) {
 
       const kuryeEnlem = Number(eslesen.enlem);
       const kuryeBoylam = Number(eslesen.boylam);
-      const anlikHiz = Number(eslesen.hiz_kmh) || 28;
+      if (!Number.isFinite(kuryeEnlem) || !Number.isFinite(kuryeBoylam) || kuryeEnlem === 0 || kuryeBoylam === 0) {
+        return;
+      }
+      const anlikHiz = Number(eslesen.anlik_hiz_kmh ?? eslesen.hiz_kmh) || 0;
 
       const mesafe = gercekMesafeMetreHesapla(
         kuryeEnlem,
@@ -56,13 +59,13 @@ export function useCanliKuryeTakip(siparisKodu: string) {
         VARSAYILAN_MUSTERI_KOORDINATI.boylam
       );
 
-      const kalanDakika = tahminiSureDakikaHesapla(mesafe, anlikHiz);
+      const kalanDakika = tahminiSureDakikaHesapla(mesafe, anlikHiz || 28);
       const kapidaMi = mesafe <= 60;
 
       setBilgi({
-        kurye_id: eslesen.kurye_id || 'kurye-1',
+        kurye_id: eslesen.kurye_id || eslesen.id || 'kurye-1',
         ad_soyad: eslesen.kurye_adi || 'Saha Kuryesi',
-        telefon: eslesen.telefon || '',
+        telefon: eslesen.kurye_telefon || eslesen.telefon || '',
         arac_tipi: eslesen.arac_tipi || 'Motosiklet',
         plaka: eslesen.plaka || '',
         anlik_konum: {
@@ -75,9 +78,9 @@ export function useCanliKuryeTakip(siparisKodu: string) {
         kalan_metre: kapidaMi ? 0 : mesafe,
         anlik_hiz_kmh: kapidaMi ? 0 : anlikHiz,
         adim_indeksi: kapidaMi ? 9 : 3,
-        tamamlandi_mi: kapidaMi,
-        gps_aktif_mi: true,
-        son_guncelleme: eslesen.guncellenme_zamani
+        tamamlandi_mi: Boolean(eslesen.tamamlandi_mi) || kapidaMi,
+        gps_aktif_mi: eslesen.gps_aktif_mi !== false,
+        son_guncelleme: eslesen.guncellenme_tarihi || eslesen.guncellenme_zamani
       });
     };
 

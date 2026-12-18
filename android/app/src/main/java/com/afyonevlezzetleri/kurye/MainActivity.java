@@ -43,6 +43,10 @@ public class MainActivity extends Activity {
     public static final String TERCIH_ADI = "AfyonKuryeTercihler";
     public static final String ANAHTAR_KURYE_ID = "kurye_id";
     public static final String ANAHTAR_KURYE_ADI = "kurye_adi";
+    public static final String ANAHTAR_KURYE_TELEFON = "kurye_telefon";
+    public static final String ANAHTAR_ARAC_TIPI = "arac_tipi";
+    public static final String ANAHTAR_PLAKA = "plaka";
+    public static final String ANAHTAR_AKTIF_SIPARIS_ID = "aktif_siparis_id";
     public static final String ANAHTAR_ROL = "kullanici_rol";
     public static final String ANAHTAR_GOREVDE = "kurye_gorevde";
     public static final String ANAHTAR_ZIL_KIMLIK = "zil_kimlik";
@@ -237,6 +241,21 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int istekKodu, String[] izinler, int[] sonuclar) {
         super.onRequestPermissionsResult(istekKodu, izinler, sonuclar);
         if (istekKodu == IZIN_ISTEK_KODU) {
+            SharedPreferences tercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
+            String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
+            boolean gorevde = tercihler.getBoolean(ANAHTAR_GOREVDE, true);
+            if (kuryeId != null && !kuryeId.trim().isEmpty() && gorevde) {
+                try {
+                    Intent servisIntent = new Intent(this, DinleyiciServisi.class);
+                    servisIntent.setAction(DinleyiciServisi.EYLEM_OTURUM_GUNCELLENDI);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(servisIntent);
+                    } else {
+                        startService(servisIntent);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
             siradakiSistemIzniniKontrolEt();
         }
     }
@@ -325,6 +344,17 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void konumProfiliAyarla(String telefon, String aracTipi, String plaka, String aktifSiparisId) {
+            SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
+            tercihler.edit()
+                .putString(ANAHTAR_KURYE_TELEFON, telefon != null ? telefon.trim() : "")
+                .putString(ANAHTAR_ARAC_TIPI, (aracTipi != null && !aracTipi.trim().isEmpty()) ? aracTipi.trim() : "Motosiklet")
+                .putString(ANAHTAR_PLAKA, plaka != null ? plaka.trim() : "")
+                .putString(ANAHTAR_AKTIF_SIPARIS_ID, aktifSiparisId != null ? aktifSiparisId.trim() : "")
+                .apply();
+        }
+
+        @JavascriptInterface
         public void gorevDurumuAyarla(boolean gorevde) {
             SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
             tercihler.edit()
@@ -352,6 +382,10 @@ public class MainActivity extends Activity {
             tercihler.edit()
                 .remove(ANAHTAR_KURYE_ID)
                 .remove(ANAHTAR_KURYE_ADI)
+                .remove(ANAHTAR_KURYE_TELEFON)
+                .remove(ANAHTAR_ARAC_TIPI)
+                .remove(ANAHTAR_PLAKA)
+                .remove(ANAHTAR_AKTIF_SIPARIS_ID)
                 .remove(ANAHTAR_ROL)
                 .remove(ANAHTAR_GOREVDE)
                 .apply();
