@@ -39,7 +39,7 @@ export function useKuryeKonumYayini({
     if (!gorevde || !temizKuryeId) {
       setYayinAktif(false);
       if (temizKuryeId && !gorevde) {
-        kuryeKonumunuPasifYap(temizKuryeId, 'molada');
+        kuryeKonumunuPasifYap(temizKuryeId, 'molada', aktifPaketIdleriRef.current);
       }
       return;
     }

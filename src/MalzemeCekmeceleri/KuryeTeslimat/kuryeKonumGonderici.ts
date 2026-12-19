@@ -1,7 +1,4 @@
-import {
-  mariaDbBelgeGetir,
-  mariaDbBelgeKaydet
-} from '@/src/veritabani/MariaDbIstemcisi';
+import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
 
 export interface KuryeKonumGonderiVerisi {
   kuryeId: string;
@@ -56,8 +53,12 @@ export async function kuryeKonumunuKaydet(
     siparis_id: ilkAktifSiparisId,
     arac_tipi: veri.aracTipi || 'Motosiklet',
     plaka: veri.plaka || '',
+    gps_aktif_mi: true,
+    gorevde_mi: true,
+    durum: 'gorevde',
     tamamlandi_mi: veri.tamamlandiMi === true,
-    guncellenme_tarihi: guncelTarih
+    guncellenme_tarihi: guncelTarih,
+    guncellenme_zamani: guncelTarih
   };
 
   try {
@@ -89,65 +90,106 @@ export async function kuryeKonumunuKaydet(
 
 export async function kuryeKonumunuPasifYap(
   kuryeId: string,
-  durum: 'molada' | 'cevrimdisi' = 'molada'
+  durum: 'molada' | 'cevrimdisi' = 'molada',
+  aktifSiparisIdleri: string[] = []
 ): Promise<boolean> {
   const temizKuryeId = String(kuryeId || '').trim();
   if (!temizKuryeId) return false;
-  return mariaDbBelgeKaydet(
-    'kurye_konumlari',
-    temizKuryeId,
-    {
-      id: temizKuryeId,
-      kurye_id: temizKuryeId,
-      gps_aktif_mi: false,
-      durum,
-      tamamlandi_mi: true,
-      guncellenme_tarihi: new Date().toISOString()
-    },
-    true
-  );
+  const simdi = new Date().toISOString();
+  const pasifVeri = {
+    id: temizKuryeId,
+    kurye_id: temizKuryeId,
+    gps_aktif_mi: false,
+    gorevde_mi: false,
+    durum,
+    tamamlandi_mi: true,
+    guncellenme_tarihi: simdi,
+    guncellenme_zamani: simdi
+  };
+
+  const islemler: Promise<any>[] = [
+    mariaDbBelgeKaydet('kurye_konumlari', temizKuryeId, pasifVeri, true)
+  ];
+
+  for (const siparisId of aktifSiparisIdleri) {
+    const temizSiparisId = String(siparisId || '').trim();
+    if (temizSiparisId && temizSiparisId !== temizKuryeId) {
+      islemler.push(
+        mariaDbBelgeKaydet(
+          'kurye_konumlari',
+          temizSiparisId,
+          {
+            ...pasifVeri,
+            id: temizSiparisId,
+            siparis_id: temizSiparisId
+          },
+          true
+        )
+      );
+    }
+  }
+
+  const sonuclar = await Promise.allSettled(islemler);
+  return sonuclar[0]?.status === 'fulfilled' && Boolean(sonuclar[0].value);
 }
 
 export async function kuryeDurumunuKaydet(
   kuryeId: string,
-  gorevdeMi: boolean
+  gorevdeMi: boolean,
+  aktifSiparisIdleri: string[] = []
 ): Promise<boolean> {
   const temizKuryeId = String(kuryeId || '').trim();
   if (!temizKuryeId) return false;
 
   const yeniDurum = gorevdeMi ? 'bosta' : 'molada';
+  const konumDurumu = gorevdeMi ? 'gorevde' : 'molada';
   const guncellemeZamani = new Date().toISOString();
   const alanlar = {
     durum: yeniDurum,
     gorevde_mi: gorevdeMi,
-    son_durum_zamani: guncellemeZamani
+    son_durum_zamani: guncellemeZamani,
+    guncellenme_tarihi: guncellemeZamani
+  };
+  const konumAlanlari = {
+    id: temizKuryeId,
+    kurye_id: temizKuryeId,
+    gps_aktif_mi: gorevdeMi,
+    gorevde_mi: gorevdeMi,
+    durum: konumDurumu,
+    tamamlandi_mi: !gorevdeMi,
+    guncellenme_tarihi: guncellemeZamani,
+    guncellenme_zamani: guncellemeZamani
   };
 
   try {
-    await mariaDbBelgeKaydet(
-      'kurye_konumlari',
-      temizKuryeId,
-      {
-        id: temizKuryeId,
-        kurye_id: temizKuryeId,
-        gps_aktif_mi: gorevdeMi,
-        durum: gorevdeMi ? 'gorevde' : 'molada',
-        tamamlandi_mi: !gorevdeMi,
-        guncellenme_tarihi: guncellemeZamani
-      },
-      true
-    );
+    const islemler: Promise<any>[] = [
+      mariaDbBelgeKaydet('kurye_konumlari', temizKuryeId, konumAlanlari, true),
+      mariaDbBelgeKaydet('kullanicilar', temizKuryeId, alanlar, true),
+      mariaDbBelgeKaydet('kuryeler', temizKuryeId, alanlar, true)
+    ];
 
-    const kullaniciBelge = await mariaDbBelgeGetir<any>('kullanicilar', temizKuryeId);
-    if (kullaniciBelge) {
-      await mariaDbBelgeKaydet('kullanicilar', temizKuryeId, alanlar, true);
+    if (!gorevdeMi && aktifSiparisIdleri.length > 0) {
+      for (const siparisId of aktifSiparisIdleri) {
+        const temizSiparisId = String(siparisId || '').trim();
+        if (temizSiparisId && temizSiparisId !== temizKuryeId) {
+          islemler.push(
+            mariaDbBelgeKaydet(
+              'kurye_konumlari',
+              temizSiparisId,
+              {
+                ...konumAlanlari,
+                id: temizSiparisId,
+                siparis_id: temizSiparisId
+              },
+              true
+            )
+          );
+        }
+      }
     }
 
-    const kuryeBelge = await mariaDbBelgeGetir<any>('kuryeler', temizKuryeId);
-    if (kuryeBelge) {
-      await mariaDbBelgeKaydet('kuryeler', temizKuryeId, alanlar, true);
-    }
-    return true;
+    const sonuclar = await Promise.allSettled(islemler);
+    return sonuclar[0]?.status === 'fulfilled' && Boolean(sonuclar[0].value);
   } catch (hata) {
     console.warn('Kurye görev durumu kaydetme uyarısı:', hata);
     return false;

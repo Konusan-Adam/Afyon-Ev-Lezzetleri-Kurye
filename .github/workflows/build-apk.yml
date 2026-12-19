@@ -1,9 +1,24 @@
 name: Android APK Otomatik Derleyici
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'android/**'
+      - '!android/cikti/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - '.github/workflows/build-apk.yml'
   release:
     types: [published]
   workflow_dispatch:
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -39,16 +54,33 @@ jobs:
             npm install
           fi
 
+      - name: Sürüm etiketini belirle
+        id: surum
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            ETIKET="$RELEASE_TAG"
+          else
+            ETIKET="v$(node -p "require('./package.json').version")"
+          fi
+          echo "etiket=$ETIKET" >> "$GITHUB_OUTPUT"
+
       - name: APK Derle ve İmzala
         env:
           VITE_GITHUB_RELEASES_REPO: ${{ github.repository }}
-          APK_SURUM_ETIKETI: ${{ github.event.release.tag_name || '' }}
+          VITE_GITHUB_RELEASE_TAG: ${{ steps.surum.outputs.etiket }}
+          APK_SURUM_ETIKETI: ${{ steps.surum.outputs.etiket }}
         run: node android/build-apk.mjs
 
       - name: Release Dosyalarını Ekle
-        if: github.event_name == 'release'
+        if: github.event_name == 'push' || github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.surum.outputs.etiket }}
+          name: Afyon Kurye ${{ steps.surum.outputs.etiket }}
+          make_latest: 'true'
+          overwrite_files: true
           files: |
             android/cikti/afyon-kurye.apk
             android/cikti/apk-meta.json

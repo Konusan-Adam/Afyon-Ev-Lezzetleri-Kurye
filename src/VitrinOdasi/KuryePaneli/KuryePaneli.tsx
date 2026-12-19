@@ -295,7 +295,7 @@ export const KuryePaneli: React.FC = () => {
     setDurumDegisiyor(true);
     setGorevde(yeniGorevde);
     try {
-      await kuryeDurumunuKaydet(kuryeId, yeniGorevde);
+      await kuryeDurumunuKaydet(kuryeId, yeniGorevde, aktifPaketIdleri);
       mesajGoster(
         yeniGorevde
           ? 'Görev moduna geçildi. GPS ve paket alımı aktif.'
@@ -317,8 +317,8 @@ export const KuryePaneli: React.FC = () => {
       kuryeZiliSustur();
       androidOturumKapat();
       await Promise.allSettled([
-        kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi'),
-        kuryeDurumunuKaydet(kuryeId, false)
+        kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi', aktifPaketIdleri),
+        kuryeDurumunuKaydet(kuryeId, false, aktifPaketIdleri)
       ]);
     } catch (err) {
       console.warn('Güvenli çıkış sırasında pasifleştirme uyarısı:', err);
