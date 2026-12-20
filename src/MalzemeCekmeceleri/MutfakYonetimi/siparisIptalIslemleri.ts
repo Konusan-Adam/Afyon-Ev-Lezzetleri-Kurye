@@ -6,6 +6,7 @@ import {
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeCekmeceleri/useMusteriSiparisleri';
 import { kuryeIptalBeyaniDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
+import { kuryeSiparisSonrasiDurumSifirla } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKonumGonderici';
 
 async function siparisiHedefliBul(siparisKimligi: string): Promise<any[]> {
   if (!siparisKimligi) return [];
@@ -161,6 +162,12 @@ export async function siparisIptalEt(
     }).catch((err) => {
       console.warn('Kurye iptal hukuki damga uyarısı:', err);
     });
+  }
+
+  // 4.5. Kuryeye atanmış sipariş iptal edildiyse kuryenin 'yolda' / 'siparis_id' bilgisini hemen sıfırla
+  const ilgiliKuryeId = String(kuryeBilgi?.kuryeId || referansSiparis?.kurye_id || '').trim();
+  if (ilgiliKuryeId) {
+    await kuryeSiparisSonrasiDurumSifirla(ilgiliKuryeId, arsivBelgeId);
   }
 
   // 5. Patron Bildirimi Ekle

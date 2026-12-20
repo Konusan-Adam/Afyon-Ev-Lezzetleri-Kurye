@@ -30,6 +30,8 @@ function baglantiDurumuYayinla(basarili: boolean, hataMesaji: string = ''): void
 export interface MariaDbIstekSecenekleri {
   /** Mutfak, Kurye, Şube ve Admin isteklerinde true (X-Api-Key gönderir); Müşteri Ana Vitrini için false (X-Api-Key göndermez). */
   yetkiliMi?: boolean;
+  /** Sayfa/uygulama kapanırken veya arka plana geçerken isteğin kesilmemesi için fetch keepalive kullanır. */
+  keepalive?: boolean;
 }
 
 export interface MariaDbSorguSecenekleri extends MariaDbIstekSecenekleri {
@@ -183,7 +185,8 @@ async function getIstek<T = any>(
 async function postIstek<T = any>(
   islem: string,
   govde: Record<string, any>,
-  yetkiliMi: boolean = true
+  yetkiliMi: boolean = true,
+  keepalive: boolean = false
 ): Promise<T | null> {
   const kontrolcu = new AbortController();
   const zamanlayici = setTimeout(() => kontrolcu.abort(), API_ZAMAN_ASIMI_MS);
@@ -193,7 +196,7 @@ async function postIstek<T = any>(
       method: 'POST',
       headers: istekBasliklariOlustur(yetkiliMi, true),
       body: JSON.stringify(tanimsizAlanlariTemizle(govde)),
-      signal: kontrolcu.signal
+      ...(keepalive ? { keepalive: true } : { signal: kontrolcu.signal })
     });
     if (!yanit.ok) {
       baglantiDurumuYayinla(false, `Sunucu isteği reddetti (HTTP ${yanit.status}).`);
@@ -299,6 +302,7 @@ export async function mariaDbBelgeKaydet(
 ): Promise<boolean> {
   if (!belgeId) return false;
   const yetkiliMi = secenekler?.yetkiliMi !== false;
+  const keepalive = secenekler?.keepalive === true;
   const temizVeri = tanimsizAlanlariTemizle({ ...veri, id: veri?.id || belgeId });
   const sonuc = await postIstek<{ durum?: string; id?: string }>(
     'belge_kaydet',
@@ -308,7 +312,8 @@ export async function mariaDbBelgeKaydet(
       veri: temizVeri,
       merge
     },
-    yetkiliMi
+    yetkiliMi,
+    keepalive
   );
   const basarili = sonuc?.durum === 'basarili';
   if (basarili) {

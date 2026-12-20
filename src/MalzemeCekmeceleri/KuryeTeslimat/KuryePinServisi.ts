@@ -8,6 +8,10 @@ import { yerelSiparisDurumGuncelle, yerelSiparisleriGetir } from '@/src/MalzemeC
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
+import {
+  kuryeDurumuYoldaYap,
+  kuryeSiparisSonrasiDurumSifirla
+} from './kuryeKonumGonderici';
 
 async function siparisiHedefliBul(siparisAnahtari: string): Promise<any[]> {
   const dogrudan = await mariaDbBelgeGetir<any>('siparisler', siparisAnahtari);
@@ -207,6 +211,10 @@ export async function kuryePaketiTeslimAldi(
       durumAciklamasi: aciklamaMetni,
       durum_aciklamasi: aciklamaMetni
     });
+
+    if (kayit && kuryeId) {
+      await kuryeDurumuYoldaYap(kuryeId, String(siparis.id || siparisId));
+    }
 
     patronBildirimiEkle(
       'siparis_durumu',
@@ -426,6 +434,13 @@ export async function kuryePinDogrulaVeTeslimEt(
             asama: 'teslim_edildi'
           }
         })
+      );
+    }
+
+    if (siparis.kurye_id) {
+      await kuryeSiparisSonrasiDurumSifirla(
+        String(siparis.kurye_id),
+        String(siparis.id || siparisKodu)
       );
     }
 

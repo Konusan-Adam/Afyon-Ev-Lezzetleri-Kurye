@@ -8,6 +8,10 @@ import {
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import { hukukiDelilDamgala } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukiDelilServisi';
 import { tamamlananSiparisVeHakedisKaydet } from './TamamlananSiparisServisi';
+import {
+  kuryeDurumuYoldaYap,
+  kuryeSiparisSonrasiDurumSifirla
+} from './kuryeKonumGonderici';
 
 export interface SubeSiparisUrunu {
   urun_id?: string;
@@ -199,6 +203,8 @@ export async function subeSiparisiTeslimAl(
       return { basarili: false, mesaj: 'Şube paketi teslim alma kaydı sunucuya yazılamadı.' };
     }
 
+    await kuryeDurumuYoldaYap(kuryeId, hedefId);
+
     const siparisKodu = veri.siparis_kodu || hedefId;
 
     patronBildirimiEkle(
@@ -348,6 +354,11 @@ export async function subeSiparisiTeslimEt(
       },
       true
     );
+
+    const teslimEdenKuryeId = String(ekBilgi?.kuryeId || mevcutVeri.kurye_id || '').trim();
+    if (teslimEdenKuryeId) {
+      await kuryeSiparisSonrasiDurumSifirla(teslimEdenKuryeId, hedefId);
+    }
 
     const siparisKodu = String(ekBilgi?.siparisKodu || mevcutVeri.siparis_kodu || hedefId);
     patronBildirimiEkle(
@@ -523,6 +534,15 @@ export async function subeSiparisDurumuGuncelle(
 
     if (!kaydedildi) {
       return { basarili: false, mesaj: 'Şube sipariş durumu sunucuya kaydedilemedi.' };
+    }
+
+    const ilgiliKuryeId = String(kuryeBilgi?.kuryeId || mevcut?.kurye_id || '').trim();
+    if (ilgiliKuryeId) {
+      if (yeniDurum === 'yolda' || yeniDurum === 'kuryede') {
+        await kuryeDurumuYoldaYap(ilgiliKuryeId, hedefId);
+      } else if (yeniDurum === 'teslim_edildi' || yeniDurum === 'iptal') {
+        await kuryeSiparisSonrasiDurumSifirla(ilgiliKuryeId, hedefId);
+      }
     }
 
     return { basarili: true, mesaj: 'Şube sipariş durumu güncellendi.' };

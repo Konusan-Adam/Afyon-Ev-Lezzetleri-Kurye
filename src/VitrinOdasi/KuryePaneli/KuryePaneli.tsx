@@ -27,8 +27,11 @@ import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/K
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
-  kuryeDurumunuKaydet,
-  kuryeKonumunuPasifYap
+  kuryeBaslangicDurumunuSenkronizeEt,
+  kuryeCevrimdisiYap,
+  kuryeNobetDurumunuKaydet,
+  mutfakSiparisiKuryedeMi,
+  subeSiparisiKuryedeMi
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKonumGonderici';
 import {
   fcmBildirimIzniveTokenKaydet,
@@ -36,7 +39,12 @@ import {
   fcmOnPlanDinleyiciBaslat
 } from '@/src/veritabani/FcmBildirimServisi';
 import { useKuryeBildirimleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeBildirimleri';
+import {
+  useSistemBildirimleri,
+  type SistemBildirimiKaydi
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useSistemBildirimleri';
 import { KuryeYeniPaketUyarisi } from '../Bilesenler/KuryeTeslimat/KuryeYeniPaketUyarisi';
+import { KuryeSistemBildirimZili } from '../Bilesenler/KuryeTeslimat/KuryeSistemBildirimZili';
 import { TezgahBildirimCubugu } from '../Bilesenler/TezgahBildirimCubugu';
 import { kuryeZiliCal, kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
 import { zilAyariniYukle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
@@ -60,12 +68,34 @@ import {
 
 export const KuryePaneli: React.FC = () => {
   const { aktifKullanici, cikisYap } = kullaniciHafizasiKullan();
-  const [gorevde, setGorevde] = useState<boolean>(() => {
+  const temizKuryeTelefonBaslangic = String(aktifKullanici?.telefon || '').replace(/\D/g, '');
+  const baslangicKuryeId =
+    aktifKullanici?.id ||
+    aktifKullanici?.kimlik ||
+    (temizKuryeTelefonBaslangic ? `tel_${temizKuryeTelefonBaslangic}` : '');
+
+  const baslangicTercihOku = (): { nobetAcik: boolean; moladaMi: boolean } => {
+    try {
+      const kayit = baslangicKuryeId
+        ? localStorage.getItem(`afyon_kurye_nobet_tercihi_${baslangicKuryeId}`)
+        : null;
+      if (kayit === 'kapali') return { nobetAcik: false, moladaMi: false };
+      if (kayit === 'molada') return { nobetAcik: true, moladaMi: true };
+      if (kayit === 'aktif') return { nobetAcik: true, moladaMi: false };
+    } catch {
+      // Yoksay
+    }
     const kullaniciVeri = aktifKullanici as any;
-    if (kullaniciVeri?.gorevde_mi === false) return false;
-    if (kullaniciVeri?.durum === 'molada' || kullaniciVeri?.durum === 'cevrimdisi') return false;
-    return true;
-  });
+    if (kullaniciVeri?.molada_mi === true || kullaniciVeri?.durum === 'molada') {
+      return { nobetAcik: true, moladaMi: true };
+    }
+    return { nobetAcik: true, moladaMi: false };
+  };
+
+  const baslangicTercihi = baslangicTercihOku();
+  const [nobetAcik, setNobetAcik] = useState<boolean>(baslangicTercihi.nobetAcik);
+  const [moladaMi, setMoladaMi] = useState<boolean>(baslangicTercihi.moladaMi);
+  const gorevde = nobetAcik && !moladaMi;
   const [aktifSekme, setAktifSekme] = useState<KuryeSekmeTipi>('aktif_paketler');
   const [qrTaramaAcik, setQrTaramaAcik] = useState(false);
   const [seciliSiparisKodu, setSeciliSiparisKodu] = useState('');
@@ -158,6 +188,29 @@ export const KuryePaneli: React.FC = () => {
     };
   }, []);
 
+  const nobetTercihiKaydet = (durum: 'aktif' | 'molada' | 'kapali') => {
+    if (!kuryeId) return;
+    try {
+      localStorage.setItem(`afyon_kurye_nobet_tercihi_${kuryeId}`, durum);
+    } catch {
+      // Yoksay
+    }
+  };
+
+  const sunucuDurumunuSenkronizeEt = React.useCallback(async () => {
+    if (!kuryeId) return;
+    await kuryeBaslangicDurumunuSenkronizeEt(kuryeId, { nobetAcik, moladaMi });
+  }, [kuryeId, nobetAcik, moladaMi]);
+
+  // Uygulama her açıldığında sunucudaki aktif/teslim edilmemiş siparişleri denetle;
+  // aktif sipariş yoksa veritabanında takılı kalmış 'yolda' veya eski siparis_id değerini temizle
+  useEffect(() => {
+    if (!kuryeId) return;
+    sunucuDurumunuSenkronizeEt().catch((err) => {
+      console.warn('Başlangıç kurye durum senkronizasyonu uyarısı:', err);
+    });
+  }, [kuryeId, sunucuDurumunuSenkronizeEt]);
+
   const { aktifPaketler, teslimEdilenler, paketiAl, paketiTeslimAldiBildir, teslimEt, paketiIptalEt } = useKuryeCanliPaketler(
     kuryeId,
     kuryeAdi,
@@ -167,6 +220,36 @@ export const KuryePaneli: React.FC = () => {
   // 🔔 Kurye Dağıtım & Paket Var Canlı Dedektörü (aktifPaketler'i kullanır)
   const { yeniPaketUyarisi, uyariKapat } = useKuryeBildirimleri(kuryeId, aktifPaketler);
 
+  // 🔔 Merkezi sistem_bildirimleri ağı
+  const {
+    bildirimler: sistemBildirimleri,
+    okunmamisSayisi: okunmamisSistemSayisi,
+    bildirimiOkunduIsaretle,
+    tumunuOkunduIsaretle
+  } = useSistemBildirimleri(kuryeId, [
+    aktifKullanici?.id,
+    aktifKullanici?.kimlik,
+    (aktifKullanici as any)?.kullanici_id,
+    (aktifKullanici as any)?.kurye_id
+  ]);
+
+  const sistemBildirimineTiklandi = (bildirim: SistemBildirimiKaydi) => {
+    bildirimiOkunduIsaretle(bildirim.id);
+    const eylem = String(bildirim.tiklama_eylemi || '').trim().toLowerCase();
+    if (eylem === 'kurye_gorevleri' || eylem === 'siparislerim') {
+      setAktifSekme('aktif_paketler');
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (eylem === 'teslimatlar' || eylem === 'gecmis') {
+      setAktifSekme('gecmis');
+    } else if (eylem === 'kazanc' || eylem === 'cuzdan') {
+      setAktifSekme('kazanc');
+    } else if (eylem === 'sozlesmeler') {
+      setAktifSekme('sozlesmeler');
+    }
+  };
+
   const {
     aktifSubeSiparisleri,
     teslimEdilenSubeSiparisleri,
@@ -175,15 +258,16 @@ export const KuryePaneli: React.FC = () => {
     teslimEt: subeTeslimEt
   } = useKuryeSubeSiparisleri(kuryeId, kuryeAdi, kuryeTelefon);
 
-  const aktifPaketIdleri = [
+  // 'yolda' ve siparis_id YALNIZCA kuryenin gerçekten teslim aldığı / taşıdığı ('kuryede' / 'yolda') siparişler için geçerlidir
+  const tasinanPaketIdleri = [
     ...aktifPaketler
-      .filter((p) => p.kurye_id === kuryeId)
-      .map((p) => p.id || p.siparis_kodu || p.siparisKodu),
+      .filter((p) => mutfakSiparisiKuryedeMi(p, kuryeId))
+      .map((p) => String(p.id || p.siparis_kodu || p.siparisKodu || '').trim()),
     ...aktifSubeSiparisleri
-      .filter((s) => s.kurye_id === kuryeId)
-      .map((s) => s.id)
+      .filter((s) => subeSiparisiKuryedeMi(s, kuryeId))
+      .map((s) => String(s.id || '').trim())
   ].filter(Boolean);
-  const ilkAktifSiparisId = aktifPaketIdleri[0] || '';
+  const ilkTasinanSiparisId = tasinanPaketIdleri[0] || '';
 
   useEffect(() => {
     if (androidIcinde && kuryeId) {
@@ -191,10 +275,10 @@ export const KuryePaneli: React.FC = () => {
         kuryeTelefon,
         aktifKullanici?.arac_tipi || 'Motosiklet',
         aktifKullanici?.plaka || '',
-        ilkAktifSiparisId
+        ilkTasinanSiparisId
       );
     }
-  }, [androidIcinde, kuryeId, kuryeTelefon, aktifKullanici?.arac_tipi, aktifKullanici?.plaka, ilkAktifSiparisId]);
+  }, [androidIcinde, kuryeId, kuryeTelefon, aktifKullanici?.arac_tipi, aktifKullanici?.plaka, ilkTasinanSiparisId]);
 
   const { yayinAktif, sonKonum } = useKuryeKonumYayini({
     kuryeId,
@@ -202,8 +286,18 @@ export const KuryePaneli: React.FC = () => {
     telefon: kuryeTelefon,
     aracTipi: aktifKullanici?.arac_tipi,
     plaka: aktifKullanici?.plaka,
-    gorevde,
-    aktifPaketIdleri
+    nobetAcik,
+    moladaMi,
+    tasinanPaketIdleri,
+    onArkaPlandanDonus: () => {
+      sunucuDurumunuSenkronizeEt().catch(() => {});
+    },
+    onKonumTakibiDurdu: (sebep) => {
+      setNobetAcik(false);
+      setMoladaMi(false);
+      nobetTercihiKaydet('kapali');
+      mesajGoster(sebep);
+    }
   });
 
   const { ayarlar: kuryeAyarlari } = useKuryeAyarlari();
@@ -289,22 +383,78 @@ export const KuryePaneli: React.FC = () => {
     return sonuc;
   };
 
-  const gorevDurumunuDegistir = async () => {
-    if (durumDegisiyor) return;
-    const yeniGorevde = !gorevde;
+  const nobeteBasla = async () => {
+    if (durumDegisiyor || !kuryeId) return;
     setDurumDegisiyor(true);
-    setGorevde(yeniGorevde);
+    setNobetAcik(true);
+    setMoladaMi(false);
+    nobetTercihiKaydet('aktif');
     try {
-      await kuryeDurumunuKaydet(kuryeId, yeniGorevde, aktifPaketIdleri);
+      const hedefDurum = ilkTasinanSiparisId ? 'yolda' : 'bosta';
+      await kuryeNobetDurumunuKaydet(kuryeId, hedefDurum, {
+        siparisId: ilkTasinanSiparisId || null
+      });
       mesajGoster(
-        yeniGorevde
-          ? 'Görev moduna geçildi. GPS ve paket alımı aktif.'
-          : 'Molaya geçildi. GPS yayını duraklatıldı.'
+        ilkTasinanSiparisId
+          ? 'Nöbete başlandı! Aktif teslimatınız devam ediyor.'
+          : 'Nöbete başlandı! Çevrimiçi ve paket almaya müsaitsiniz.'
       );
     } catch (err) {
-      console.warn('Görev durumu kaydedilemedi:', err);
-      setGorevde(!yeniGorevde);
-      mesajGoster('Görev durumu sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol ediniz.');
+      console.warn('Nöbete başlama hatası:', err);
+      mesajGoster('Durum sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol ediniz.');
+    } finally {
+      setDurumDegisiyor(false);
+    }
+  };
+
+  const molaDurumunuDegistir = async () => {
+    if (durumDegisiyor || !kuryeId) return;
+    const yeniMoladaMi = !moladaMi;
+    if (yeniMoladaMi && tasinanPaketIdleri.length > 0) {
+      mesajGoster('Üzerinizde teslim edilmemiş aktif sipariş varken molaya geçemezsiniz.');
+      return;
+    }
+
+    setDurumDegisiyor(true);
+    setNobetAcik(true);
+    setMoladaMi(yeniMoladaMi);
+    nobetTercihiKaydet(yeniMoladaMi ? 'molada' : 'aktif');
+
+    try {
+      if (yeniMoladaMi) {
+        await kuryeNobetDurumunuKaydet(kuryeId, 'molada', { siparisId: null });
+        mesajGoster('Molaya geçildi. Müsaitlik pasif, konum gönderimi duraklatıldı.');
+      } else {
+        await kuryeNobetDurumunuKaydet(kuryeId, 'bosta', { siparisId: null });
+        mesajGoster('Moladan çıkıldı! Tekrar müsait durumdasınız.');
+      }
+    } catch (err) {
+      console.warn('Mola durumu kaydedilemedi:', err);
+      setMoladaMi(!yeniMoladaMi);
+      nobetTercihiKaydet(!yeniMoladaMi ? 'molada' : 'aktif');
+      mesajGoster('Mola durumu sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol ediniz.');
+    } finally {
+      setDurumDegisiyor(false);
+    }
+  };
+
+  const nobetiKapat = async () => {
+    if (durumDegisiyor || !kuryeId) return;
+    if (tasinanPaketIdleri.length > 0) {
+      mesajGoster('Üzerinizde teslim edilmemiş aktif sipariş varken nöbeti kapatamazsınız.');
+      return;
+    }
+
+    setDurumDegisiyor(true);
+    setNobetAcik(false);
+    setMoladaMi(false);
+    nobetTercihiKaydet('kapali');
+    try {
+      await kuryeCevrimdisiYap(kuryeId, { siparisId: null });
+      mesajGoster('Nöbet kapatıldı. Çevrimdışı durumundasınız.');
+    } catch (err) {
+      console.warn('Nöbet kapatma hatası:', err);
+      mesajGoster('Nöbet kapatma bilgisi sunucuya iletilemedi.');
     } finally {
       setDurumDegisiyor(false);
     }
@@ -313,13 +463,13 @@ export const KuryePaneli: React.FC = () => {
   const guvenliCikisYap = async () => {
     if (durumDegisiyor) return;
     setDurumDegisiyor(true);
+    setNobetAcik(false);
+    setMoladaMi(false);
+    nobetTercihiKaydet('kapali');
     try {
       kuryeZiliSustur();
       androidOturumKapat();
-      await Promise.allSettled([
-        kuryeKonumunuPasifYap(kuryeId, 'cevrimdisi', aktifPaketIdleri),
-        kuryeDurumunuKaydet(kuryeId, false, aktifPaketIdleri)
-      ]);
+      await kuryeCevrimdisiYap(kuryeId, { siparisId: null });
     } catch (err) {
       console.warn('Güvenli çıkış sırasında pasifleştirme uyarısı:', err);
     } finally {
@@ -361,35 +511,83 @@ export const KuryePaneli: React.FC = () => {
                 <span>{aktifKullanici?.ilce ? `${aktifKullanici.ilce}` : 'Afyonkarahisar'}</span>
                 <span className="text-purple-500">•</span>
                 <span>{aktifKullanici?.plaka ? `Plaka: ${aktifKullanici.plaka}` : 'Plaka Yok'}</span>
-                {gorevde && (
-                  <>
-                    <span className="text-purple-500">•</span>
-                    <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
-                      <span className={`w-1.5 h-1.5 rounded-full ${yayinAktif ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
-                      <span>{yayinAktif ? 'GPS Açık' : 'GPS Aranıyor'}</span>
-                    </span>
-                  </>
+                <span className="text-purple-500">•</span>
+                {!nobetAcik ? (
+                  <span className="inline-flex items-center gap-1 text-rose-300 font-semibold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                    <span>Çevrimdışı</span>
+                  </span>
+                ) : moladaMi ? (
+                  <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    <span>Molada</span>
+                  </span>
+                ) : ilkTasinanSiparisId ? (
+                  <span className="inline-flex items-center gap-1 text-sky-300 font-semibold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
+                    <span>Yolda • GPS Açık</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                    <span className={`w-1.5 h-1.5 rounded-full ${yayinAktif ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
+                    <span>{yayinAktif ? 'Müsait • GPS Açık' : 'Müsait • GPS Aranıyor'}</span>
+                  </span>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Sağ: Görevde / Molada Anahtarı + İkincil Araçlar */}
+          {/* Sağ: Nöbet / Mola Kontrolleri + İkincil Araçlar */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={durumDegisiyor}
-              onClick={gorevDurumunuDegistir}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
-                gorevde
-                  ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50'
-                  : 'bg-amber-950/70 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
-              }`}
-            >
-              <Power className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">{gorevde ? 'Görevde (Paket Alabilir)' : 'Molada (Pasif)'}</span>
-              <span className="md:hidden">{gorevde ? 'Görevde' : 'Molada'}</span>
-            </button>
+            {!nobetAcik ? (
+              <button
+                type="button"
+                disabled={durumDegisiyor}
+                onClick={nobeteBasla}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50"
+              >
+                <Power className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden md:inline">Nöbete Başla / Aktif Ol</span>
+                <span className="md:hidden">Aktif Ol</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={durumDegisiyor}
+                  onClick={molaDurumunuDegistir}
+                  className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
+                    moladaMi
+                      ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300'
+                      : 'bg-amber-950/70 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden md:inline">{moladaMi ? 'Moladan Çık' : 'Molaya Geç'}</span>
+                  <span className="md:hidden">{moladaMi ? 'Moladan Çık' : 'Mola'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={durumDegisiyor}
+                  onClick={nobetiKapat}
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-rose-950/70 hover:bg-rose-900/80 border-rose-700/70 text-rose-300"
+                  title="Nöbeti Kapat (Çevrimdışı Ol)"
+                >
+                  <Power className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden md:inline">Nöbeti Kapat</span>
+                  <span className="md:hidden">Kapat</span>
+                </button>
+              </>
+            )}
+
+            {/* Merkezi Sistem Bildirim Zili (Mobil + Masaüstü görünür) */}
+            <KuryeSistemBildirimZili
+              bildirimler={sistemBildirimleri}
+              okunmamisSayisi={okunmamisSistemSayisi}
+              onBildirimTiklandi={sistemBildirimineTiklandi}
+              onTumunuOkunduYap={tumunuOkunduIsaretle}
+            />
 
             {/* Masaüstü Araçları */}
             <div className="hidden md:flex items-center gap-2">

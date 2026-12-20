@@ -190,6 +190,23 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        if (!DinleyiciServisi.uygulamaOnPlanda) {
+            try {
+                SharedPreferences tercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
+                String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
+                if (kuryeId != null && !kuryeId.trim().isEmpty()) {
+                    Intent cevrimdisiIntent = new Intent(this, DinleyiciServisi.class);
+                    cevrimdisiIntent.setAction(DinleyiciServisi.EYLEM_ARKA_PLANA_CEVRIMDISI);
+                    startService(cevrimdisiIntent);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
     public void onBackPressed() {
         if (webGorunumu != null && webGorunumu.canGoBack()) {
             webGorunumu.goBack();
