@@ -50,7 +50,7 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
   androidIcinde,
   pilMuafiyetiVar,
   onPilDurumuGuncelle,
-  uygulamaSurumu = '1.0.31',
+  uygulamaSurumu = '1.0.32',
   guncellemeKontrolEdiliyor = false,
   onGuncellemeKontrolEt,
   mesajGoster

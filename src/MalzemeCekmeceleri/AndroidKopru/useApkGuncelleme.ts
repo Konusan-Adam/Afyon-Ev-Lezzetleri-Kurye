@@ -23,7 +23,7 @@ export function useApkGuncelleme() {
   }>(() => {
     const native = androidUygulamaSurumuGetir();
     return {
-      surumAdi: native?.surumAdi || '1.0.31',
+      surumAdi: native?.surumAdi || '1.0.32',
       surumKodu: Number(native?.surumKodu || 0)
     };
   });
@@ -69,7 +69,7 @@ export function useApkGuncelleme() {
 
         const nativeBilgi = androidUygulamaSurumuGetir();
         const yerelKod = Number(nativeBilgi?.surumKodu || yerelMeta?.versionCode || 0);
-        const yerelSurum = String(nativeBilgi?.surumAdi || yerelMeta?.version || '1.0.31');
+        const yerelSurum = String(nativeBilgi?.surumAdi || yerelMeta?.version || '1.0.32');
         const yerelZaman = Number(yerelMeta?.builtTimestamp || 0);
         guncelYerelSurum = yerelSurum;
         setYerelSurumBilgisi({ surumAdi: yerelSurum, surumKodu: yerelKod });

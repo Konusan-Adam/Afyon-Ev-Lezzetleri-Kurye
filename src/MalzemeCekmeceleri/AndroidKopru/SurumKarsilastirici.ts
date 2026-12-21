@@ -44,17 +44,18 @@ export interface SurumKarsilastirmaGirdisi {
 }
 
 export function guncellemeGerekliMi(girdi: SurumKarsilastirmaGirdisi): boolean {
-  if (girdi.uzakKod > 0 && girdi.yerelKod > 0) {
-    if (girdi.uzakKod > girdi.yerelKod) return true;
-    if (girdi.uzakKod < girdi.yerelKod) return false;
-  }
+  const uzakParcalar = surumParcalariniCoz(girdi.uzakSurum);
+  const yerelParcalar = surumParcalariniCoz(girdi.yerelSurum);
 
-  if (girdi.uzakSurum && girdi.yerelSurum) {
+  if (uzakParcalar.length > 0 && yerelParcalar.length > 0) {
     if (surumDahaYeniMi(girdi.uzakSurum, girdi.yerelSurum)) return true;
     if (surumDahaYeniMi(girdi.yerelSurum, girdi.uzakSurum)) return false;
+    // Sürüm numaraları aynıysa (ör. 1.0.32 === 1.0.32) tarih veya derleme kodu farkı olsa da tekrar uyarma
+    return false;
   }
 
-  if (girdi.uzakKod > 0 && girdi.yerelKod > 0 && girdi.uzakKod === girdi.yerelKod) {
+  if (girdi.uzakKod > 0 && girdi.yerelKod > 0) {
+    if (girdi.uzakKod > girdi.yerelKod) return true;
     return false;
   }
 
