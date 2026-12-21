@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bike, CheckCircle2, FileCheck2, Wallet } from 'lucide-react';
+import { Bike, CheckCircle2, Settings, Wallet } from 'lucide-react';
 
 export type KuryeSekmeTipi = 'aktif_paketler' | 'gecmis' | 'kazanc' | 'sozlesmeler';
 
@@ -8,13 +8,19 @@ export interface KuryeAltMenuProps {
   onSekmeDegistir: (sekme: KuryeSekmeTipi) => void;
   aktifPaketSayisi: number;
   teslimEdilenSayisi: number;
+  ayarlarAcik: boolean;
+  onAyarlarAc: () => void;
+  ayarlarUyarisi?: boolean;
 }
 
 export const KuryeAltMenu: React.FC<KuryeAltMenuProps> = ({
   aktifSekme,
   onSekmeDegistir,
   aktifPaketSayisi,
-  teslimEdilenSayisi
+  teslimEdilenSayisi,
+  ayarlarAcik,
+  onAyarlarAc,
+  ayarlarUyarisi = false
 }) => {
   const [gorunur, setGorunur] = useState(true);
   const sonKaydirmaYRef = useRef<number>(0);
@@ -22,7 +28,7 @@ export const KuryeAltMenu: React.FC<KuryeAltMenuProps> = ({
   // Sekme değiştiğinde alt menü her zaman görünür olsun
   useEffect(() => {
     setGorunur(true);
-  }, [aktifSekme]);
+  }, [aktifSekme, ayarlarAcik]);
 
   // Yukarı kaydırırken görünür, aşağı kaydırırken gizlenir
   useEffect(() => {
@@ -63,35 +69,37 @@ export const KuryeAltMenu: React.FC<KuryeAltMenuProps> = ({
   }, []);
 
   const ogeler: Array<{
-    id: KuryeSekmeTipi;
+    id: KuryeSekmeTipi | 'ayarlar';
     etiket: string;
     ikon: React.ReactNode;
     rozet?: number;
     rozetRenk?: string;
+    uyariNoktasi?: boolean;
   }> = [
     {
       id: 'aktif_paketler',
       etiket: 'Dağıtım',
-      ikon: <Bike className="w-4 h-4 shrink-0" />,
+      ikon: <Bike className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />,
       rozet: aktifPaketSayisi,
       rozetRenk: 'bg-amber-400 text-[#180A1F]'
     },
     {
       id: 'gecmis',
-      etiket: 'Teslimatlar',
-      ikon: <CheckCircle2 className="w-4 h-4 shrink-0" />,
+      etiket: 'Teslimat',
+      ikon: <CheckCircle2 className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />,
       rozet: teslimEdilenSayisi,
       rozetRenk: 'bg-emerald-400 text-[#0B1E16]'
     },
     {
       id: 'kazanc',
-      etiket: 'Cüzdanım',
-      ikon: <Wallet className="w-4 h-4 shrink-0" />
+      etiket: 'Cüzdan',
+      ikon: <Wallet className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
     },
     {
-      id: 'sozlesmeler',
-      etiket: 'Sözleşmeler',
-      ikon: <FileCheck2 className="w-4 h-4 shrink-0" />
+      id: 'ayarlar',
+      etiket: 'Ayarlar',
+      ikon: <Settings className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />,
+      uyariNoktasi: ayarlarUyarisi
     }
   ];
 
@@ -106,29 +114,53 @@ export const KuryeAltMenu: React.FC<KuryeAltMenuProps> = ({
     >
       <div className="bg-[#180A1F]/95 backdrop-blur-xl border border-[#4B1D55] rounded-2xl p-1.5 shadow-2xl shadow-black/70 grid grid-cols-4 gap-1">
         {ogeler.map((oge) => {
-          const secili = aktifSekme === oge.id;
+          const secili =
+            oge.id === 'ayarlar'
+              ? ayarlarAcik || aktifSekme === 'sozlesmeler'
+              : !ayarlarAcik && aktifSekme === oge.id;
+
           return (
             <button
               key={oge.id}
               type="button"
-              onClick={() => onSekmeDegistir(oge.id)}
-              className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
+              onClick={() => {
+                if (oge.id === 'ayarlar') {
+                  onAyarlarAc();
+                } else {
+                  onSekmeDegistir(oge.id);
+                }
+              }}
+              className={`relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                 secili
                   ? 'bg-gradient-to-r from-[#6D237A] to-[#4E1659] text-white border border-amber-400/40 shadow-md shadow-purple-950/60'
-                  : 'text-purple-200/75 hover:text-white hover:bg-[#260F2E]'
+                  : 'text-purple-200/75 hover:text-white hover:bg-[#260F2E] border border-transparent'
               }`}
             >
-              <span className={secili ? 'text-amber-300' : 'text-purple-300'}>
+              <span className={`relative inline-flex ${secili ? 'text-amber-300' : 'text-purple-300'}`}>
                 {oge.ikon}
+                {typeof oge.rozet === 'number' && oge.rozet > 0 && (
+                  <span
+                    className={`sm:hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black leading-none flex items-center justify-center border border-[#180A1F] ${
+                      oge.rozetRenk || 'bg-amber-400 text-black'
+                    }`}
+                  >
+                    {oge.rozet > 99 ? '99+' : oge.rozet}
+                  </span>
+                )}
+                {oge.uyariNoktasi && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-[#180A1F]" />
+                )}
               </span>
-              <span className="truncate">{oge.etiket}</span>
+
+              <span className="truncate leading-tight">{oge.etiket}</span>
+
               {typeof oge.rozet === 'number' && oge.rozet > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${
+                  className={`hidden sm:inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none ${
                     oge.rozetRenk || 'bg-amber-400 text-black'
                   }`}
                 >
-                  {oge.rozet}
+                  {oge.rozet > 99 ? '99+' : oge.rozet}
                 </span>
               )}
             </button>

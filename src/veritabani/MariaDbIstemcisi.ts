@@ -2,13 +2,23 @@ export const MARIADB_API_TABAN_URL = 'https://api.afyonevlezzetleri.com.tr/api.p
 
 export const MARIADB_DEGISIM_OLAYI = 'afyon_mariadb_koleksiyon_degisti';
 export const MARIADB_BAGLANTI_OLAYI = 'afyon_mariadb_baglanti_durumu';
-export const CANLI_POLLING_MS = 1000;
-const VARSAYILAN_POLLING_MS = 3000;
-const MIN_POLLING_MS = 1000;
+export const CANLI_POLLING_MS = 3500;
+const VARSAYILAN_POLLING_MS = 4000;
+const MIN_POLLING_MS = 2000;
 const MAKS_POLLING_MS = 30000;
 const API_ZAMAN_ASIMI_MS = 12000;
+const HATA_LOG_ARALIGI_MS = 30000;
 
 let sonBaglantiHatasi = '';
+const sonHataLogZamanlari = new Map<string, number>();
+
+function apiHatasiLogla(anahtar: string, etiket: string, hata: unknown): void {
+  const simdi = Date.now();
+  const onceki = sonHataLogZamanlari.get(anahtar) || 0;
+  if (simdi - onceki < HATA_LOG_ARALIGI_MS) return;
+  sonHataLogZamanlari.set(anahtar, simdi);
+  console.warn(`${etiket}:`, hata);
+}
 export function sonMariaDbBaglantiHatasiGetir(): string {
   return sonBaglantiHatasi;
 }
@@ -170,11 +180,12 @@ async function getIstek<T = any>(
     if ((veri as any)?.durum === 'hata') {
       baglantiDurumuYayinla(false, String((veri as any)?.mesaj || 'Veritabanı okuma hatası oluştu.'));
     } else {
+      sonHataLogZamanlari.delete(`GET:${params.islem}`);
       baglantiDurumuYayinla(true);
     }
     return veri;
   } catch (hata) {
-    console.warn(`PHP API GET (${params.islem}) hatası:`, hata);
+    apiHatasiLogla(`GET:${params.islem}`, `PHP API GET (${params.islem}) hatası`, hata);
     baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
     return null;
   } finally {
@@ -206,11 +217,12 @@ async function postIstek<T = any>(
     if ((veri as any)?.durum === 'hata') {
       baglantiDurumuYayinla(false, String((veri as any)?.mesaj || 'Veritabanı yazma hatası oluştu.'));
     } else {
+      sonHataLogZamanlari.delete(`POST:${islem}`);
       baglantiDurumuYayinla(true);
     }
     return veri;
   } catch (hata) {
-    console.warn(`PHP API POST (${islem}) hatası:`, hata);
+    apiHatasiLogla(`POST:${islem}`, `PHP API POST (${islem}) hatası`, hata);
     baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
     return null;
   } finally {
@@ -223,13 +235,48 @@ export async function mariaDbSaglikKontrolEt(yetkiliMi: boolean = true): Promise
   return sonuc?.durum === 'basarili';
 }
 
+function koleksiyonYanitindanDiziCikar(sonuc: any, koleksiyonAdi?: string): any[] {
+  if (!sonuc) return [];
+  if (Array.isArray(sonuc)) return sonuc;
+  if (sonuc.durum === 'hata' || (sonuc.status && sonuc.status !== 'success' && !Array.isArray(sonuc.data))) {
+    return [];
+  }
+  if (Array.isArray(sonuc.veriler)) return sonuc.veriler;
+  if (Array.isArray(sonuc.data)) return sonuc.data;
+  if (Array.isArray(sonuc.records)) return sonuc.records;
+  if (Array.isArray(sonuc.liste)) return sonuc.liste;
+  if (koleksiyonAdi && Array.isArray(sonuc[koleksiyonAdi])) return sonuc[koleksiyonAdi];
+  if (Array.isArray(sonuc.sistem_bildirimleri)) return sonuc.sistem_bildirimleri;
+  if (Array.isArray(sonuc.bildirimler)) return sonuc.bildirimler;
+  if (Array.isArray(sonuc.siparisler)) return sonuc.siparisler;
+  if (Array.isArray(sonuc.sube_siparisleri)) return sonuc.sube_siparisleri;
+  if (Array.isArray(sonuc.patron_bildirimleri)) return sonuc.patron_bildirimleri;
+
+  const adayObje = sonuc.veriler || sonuc.data || (koleksiyonAdi ? sonuc[koleksiyonAdi] : null);
+  if (adayObje && typeof adayObje === 'object' && !Array.isArray(adayObje)) {
+    const degerler = Object.values(adayObje);
+    if (degerler.length > 0 && typeof degerler[0] === 'object') {
+      return degerler;
+    }
+  }
+
+  if (typeof sonuc === 'object' && !sonuc.durum && !sonuc.status && !sonuc.hata) {
+    const degerler = Object.values(sonuc);
+    if (degerler.length > 0 && typeof degerler[0] === 'object' && (degerler[0] as any)?.id) {
+      return degerler;
+    }
+  }
+
+  return [];
+}
+
 export async function mariaDbKoleksiyonGetir<T = any>(
   koleksiyonAdi: string,
   maks: number = 200,
   secenekler?: MariaDbIstekSecenekleri
 ): Promise<T[]> {
   const yetkiliMi = secenekler?.yetkiliMi !== false;
-  const sonuc = await getIstek<{ durum?: string; veriler?: any[] }>(
+  const sonuc = await getIstek<any>(
     {
       islem: 'koleksiyon_getir',
       koleksiyon: koleksiyonAdi,
@@ -237,10 +284,11 @@ export async function mariaDbKoleksiyonGetir<T = any>(
     },
     yetkiliMi
   );
-  if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
+  const hamDizi = koleksiyonYanitindanDiziCikar(sonuc, koleksiyonAdi);
+  if (hamDizi.length === 0) {
     return [];
   }
-  return sonuc.veriler.map((v) => belgeNormalizeEt<T>(v));
+  return hamDizi.map((v) => belgeNormalizeEt<T>(v));
 }
 
 export async function mariaDbBelgeGetir<T = any>(
@@ -286,11 +334,12 @@ export async function mariaDbSorgula<T = any>(
     return mariaDbKoleksiyonGetir<T>(koleksiyonAdi, govde.maks, { yetkiliMi });
   }
 
-  const sonuc = await postIstek<{ durum?: string; veriler?: any[] }>('sorgula', govde, yetkiliMi);
-  if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
+  const sonuc = await postIstek<any>('sorgula', govde, yetkiliMi);
+  const hamDizi = koleksiyonYanitindanDiziCikar(sonuc, koleksiyonAdi);
+  if (hamDizi.length === 0) {
     return [];
   }
-  return sonuc.veriler.map((v) => belgeNormalizeEt<T>(v));
+  return hamDizi.map((v) => belgeNormalizeEt<T>(v));
 }
 
 export async function mariaDbBelgeKaydet(
@@ -675,13 +724,15 @@ function pollingBaslat(
   let aktif = true;
   let calisiyor = false;
   let gizliykenBekleyenYenileme = false;
+  let sonrakiDenemeZamani = 0;
   const guvenliAralikMs = Math.min(
     MAKS_POLLING_MS,
     Math.max(MIN_POLLING_MS, Number(aralikMs) || VARSAYILAN_POLLING_MS)
   );
 
-  const calistir = async () => {
+  const calistir = async (zorla: boolean = false) => {
     if (!aktif || calisiyor) return;
+    if (!zorla && Date.now() < sonrakiDenemeZamani) return;
     if (!arkaPlandaDevamEt && gorunurDurumGizliMi()) {
       gizliykenBekleyenYenileme = true;
       return;
@@ -690,13 +741,18 @@ function pollingBaslat(
     calisiyor = true;
     try {
       await cekVeUygula();
+      if (sonBaglantiHatasi) {
+        sonrakiDenemeZamani = Date.now() + Math.min(15000, guvenliAralikMs * 2);
+      } else {
+        sonrakiDenemeZamani = 0;
+      }
     } finally {
       calisiyor = false;
     }
   };
 
   if (arkaPlandaDevamEt || !gorunurDurumGizliMi()) {
-    calistir();
+    calistir(true);
   } else {
     gizliykenBekleyenYenileme = true;
   }
@@ -716,13 +772,13 @@ function pollingBaslat(
         gizliykenBekleyenYenileme = true;
         return;
       }
-      calistir();
+      calistir(true);
     }
   };
 
   const gorunurlukDinle = () => {
     if (!gorunurDurumGizliMi() && (gizliykenBekleyenYenileme || aktif)) {
-      calistir();
+      calistir(true);
     }
   };
 
@@ -845,23 +901,8 @@ export function mariaDbKoleksiyonDinle<T = any>(
   return pollingBaslat(
     koleksiyonAdi,
     async () => {
-      const sonuc = await getIstek<{ durum?: string; veriler?: any[]; mesaj?: string }>(
-        {
-          islem: 'koleksiyon_getir',
-          koleksiyon: koleksiyonAdi,
-          maks: Math.max(1, maks)
-        },
-        yetkiliMi
-      );
-      if (sonuc?.durum !== 'basarili' || !Array.isArray(sonuc.veriler)) {
-        if (hataGeriCagirim) {
-          hataGeriCagirim(
-            sonuc?.mesaj || sonBaglantiHatasi || 'Veriler sunucudan yüklenemedi. Lütfen bağlantınızı kontrol ediniz.'
-          );
-        }
-        return;
-      }
-      geriCagirim(sonuc.veriler.map((v) => belgeNormalizeEt<T>(v)));
+      const veriler = await mariaDbKoleksiyonGetir<T>(koleksiyonAdi, maks, { yetkiliMi });
+      geriCagirim(veriler);
     },
     aralikMs,
     Boolean(secenekler?.arkaPlandaDevamEt)

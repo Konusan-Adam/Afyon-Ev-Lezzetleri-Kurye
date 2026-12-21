@@ -2,14 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bike,
   CheckCircle2,
-  ShieldCheck,
   Power,
-  LogOut,
-  MoreVertical,
-  BatteryCharging,
-  Bell,
   Clock,
-  FileCheck2,
   AlertCircle
 } from 'lucide-react';
 import { kullaniciHafizasiKullan } from '@/src/OrtakHavuz/KullaniciHafizasi';
@@ -24,6 +18,7 @@ import { SubeSiparisKarti } from '../Bilesenler/KuryeTeslimat/SubeSiparisKarti';
 import { KuryeSozlesmeOnayModali } from '../Bilesenler/KuryeTeslimat/KuryeSozlesmeOnayModali';
 import { KuryeZilAyarModali } from '../Bilesenler/KuryeTeslimat/KuryeZilAyarModali';
 import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/KuryeAltMenu';
+import { KuryeAyarlarModali } from '../Bilesenler/KuryeTeslimat/KuryeAyarlarModali';
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
@@ -45,8 +40,7 @@ import {
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useSistemBildirimleri';
 import { KuryeYeniPaketUyarisi } from '../Bilesenler/KuryeTeslimat/KuryeYeniPaketUyarisi';
 import { KuryeSistemBildirimZili } from '../Bilesenler/KuryeTeslimat/KuryeSistemBildirimZili';
-import { TezgahBildirimCubugu } from '../Bilesenler/TezgahBildirimCubugu';
-import { kuryeZiliCal, kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
+import { kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
 import { zilAyariniYukle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
 import {
   androidGorevDurumuAyarla,
@@ -54,7 +48,6 @@ import {
   androidOrtamiMi,
   androidOturumAyarla,
   androidOturumKapat,
-  androidPilOptimizasyonuIste,
   androidPilMuafiyetiVarMi,
   androidZilAyarla
 } from '@/src/MalzemeCekmeceleri/AndroidKopru/AndroidKopruServisi';
@@ -104,11 +97,10 @@ export const KuryePaneli: React.FC = () => {
   const [haritaPaket, setHaritaPaket] = useState<any | null>(null);
   const [sozlesmeModaliAcik, setSozlesmeModaliAcik] = useState(false);
   const [zilModaliAcik, setZilModaliAcik] = useState(false);
-  const [mobilMenuAcik, setMobilMenuAcik] = useState(false);
+  const [ayarlarModaliAcik, setAyarlarModaliAcik] = useState(false);
   const [durumDegisiyor, setDurumDegisiyor] = useState(false);
   const [bilgiMesaji, setBilgiMesaji] = useState('');
   const [sunucuHatasi, setSunucuHatasi] = useState<string>(() => sonMariaDbBaglantiHatasiGetir());
-  const mobilMenuRef = useRef<HTMLDivElement | null>(null);
   const bilgiZamanlayiciRef = useRef<number | null>(null);
 
   const temizKuryeTelefonRakam = String(aktifKullanici?.telefon || '').replace(/\D/g, '');
@@ -161,18 +153,6 @@ export const KuryePaneli: React.FC = () => {
       console.warn('Kurye FCM token kaydı uyarısı:', err);
     });
   }, [aktifKullanici]);
-
-  // Dışarı tıklanınca mobil aksiyon menüsünü kapat
-  useEffect(() => {
-    if (!mobilMenuAcik) return;
-    const disariTiklandi = (e: MouseEvent) => {
-      if (mobilMenuRef.current && !mobilMenuRef.current.contains(e.target as Node)) {
-        setMobilMenuAcik(false);
-      }
-    };
-    document.addEventListener('mousedown', disariTiklandi);
-    return () => document.removeEventListener('mousedown', disariTiklandi);
-  }, [mobilMenuAcik]);
 
   useEffect(() => {
     const baglantiDinle = (olay: Event) => {
@@ -230,7 +210,13 @@ export const KuryePaneli: React.FC = () => {
     aktifKullanici?.id,
     aktifKullanici?.kimlik,
     (aktifKullanici as any)?.kullanici_id,
-    (aktifKullanici as any)?.kurye_id
+    (aktifKullanici as any)?.kurye_id,
+    kuryeTelefon,
+    temizKuryeTelefonRakam,
+    temizKuryeTelefonRakam ? '0' + temizKuryeTelefonRakam.replace(/^0+/, '') : '',
+    temizKuryeTelefonRakam ? '+90' + temizKuryeTelefonRakam.replace(/^(90|0)+/, '') : '',
+    temizKuryeTelefonRakam ? `tel_${temizKuryeTelefonRakam}` : '',
+    aktifKullanici?.plaka
   ]);
 
   const sistemBildirimineTiklandi = (bildirim: SistemBildirimiKaydi) => {
@@ -280,7 +266,7 @@ export const KuryePaneli: React.FC = () => {
     }
   }, [androidIcinde, kuryeId, kuryeTelefon, aktifKullanici?.arac_tipi, aktifKullanici?.plaka, ilkTasinanSiparisId]);
 
-  const { yayinAktif, sonKonum } = useKuryeKonumYayini({
+  const { yayinAktif, sonKonum, hataMesaji: konumHataMesaji } = useKuryeKonumYayini({
     kuryeId,
     kuryeAdi,
     telefon: kuryeTelefon,
@@ -295,7 +281,6 @@ export const KuryePaneli: React.FC = () => {
     onKonumTakibiDurdu: (sebep) => {
       setNobetAcik(false);
       setMoladaMi(false);
-      nobetTercihiKaydet('kapali');
       mesajGoster(sebep);
     }
   });
@@ -488,67 +473,63 @@ export const KuryePaneli: React.FC = () => {
         onPaketAl={paketAlVeBildir} 
       />
 
-      {/* Üst Başlık Barı — Resmi Mor/Altın Kimlik, Tek Satır Sade Tasarım */}
-      <header className="sticky top-0 z-30 bg-[#140519]/95 backdrop-blur-md border-b border-[#3E1646] px-3 sm:px-4 py-3">
-        <div className="anasayfa-genislik flex items-center justify-between gap-2.5">
+      {/* Üst Başlık Barı — Sade, Tek Satır Kurye Başlığı */}
+      <header className="sticky top-0 z-30 bg-[#140519]/95 backdrop-blur-md border-b border-[#3E1646] px-3 sm:px-4 py-2.5">
+        <div className="anasayfa-genislik flex items-center justify-between gap-2">
           
-          {/* Sol: Kurye İkonu + İsim & Tam Bilgi */}
+          {/* Sol: Kurye İkonu + İsim & Tek Satır Durum */}
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="flex w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-[#6D237A] items-center justify-center text-white shadow-md shrink-0">
               <Bike className="w-4 h-4 text-white" />
             </div>
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="font-sans font-extrabold text-sm sm:text-base text-white leading-tight truncate">
-                  {aktifKullanici?.ad_soyad || 'Kurye Personeli'}
-                </h1>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
-                  {aktifKullanici?.arac_tipi || 'Motorlu Kurye'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-purple-200/80 mt-0.5 flex-wrap">
-                <span>{aktifKullanici?.ilce ? `${aktifKullanici.ilce}` : 'Afyonkarahisar'}</span>
-                <span className="text-purple-500">•</span>
-                <span>{aktifKullanici?.plaka ? `Plaka: ${aktifKullanici.plaka}` : 'Plaka Yok'}</span>
-                <span className="text-purple-500">•</span>
+              <h1 className="font-sans font-extrabold text-sm sm:text-base text-white leading-tight truncate">
+                {aktifKullanici?.ad_soyad || 'Kurye Personeli'}
+              </h1>
+              <div className="flex items-center gap-1.5 text-[11px] leading-tight mt-0.5 truncate">
                 {!nobetAcik ? (
-                  <span className="inline-flex items-center gap-1 text-rose-300 font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-rose-300 font-semibold shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
                     <span>Çevrimdışı</span>
                   </span>
                 ) : moladaMi ? (
-                  <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                     <span>Molada</span>
                   </span>
                 ) : ilkTasinanSiparisId ? (
-                  <span className="inline-flex items-center gap-1 text-sky-300 font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-sky-300 font-semibold shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
-                    <span>Yolda • GPS Açık</span>
+                    <span>Yolda • GPS</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold shrink-0">
                     <span className={`w-1.5 h-1.5 rounded-full ${yayinAktif ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
-                    <span>{yayinAktif ? 'Müsait • GPS Açık' : 'Müsait • GPS Aranıyor'}</span>
+                    <span>{yayinAktif ? 'Müsait • GPS' : 'GPS Aranıyor'}</span>
+                  </span>
+                )}
+                {aktifKullanici?.plaka && (
+                  <span className="hidden sm:inline text-purple-200/70 truncate">
+                    • {aktifKullanici.plaka}
                   </span>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Sağ: Nöbet / Mola Kontrolleri + İkincil Araçlar */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Sağ: Nöbet Kontrolleri + Sistem Bildirim Zili */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {!nobetAcik ? (
               <button
                 type="button"
                 disabled={durumDegisiyor}
                 onClick={nobeteBasla}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50"
+                className="h-9 flex items-center gap-1.5 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50"
               >
                 <Power className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden md:inline">Nöbete Başla / Aktif Ol</span>
-                <span className="md:hidden">Aktif Ol</span>
+                <span className="hidden sm:inline">Nöbete Başla</span>
+                <span className="sm:hidden">Aktif Ol</span>
               </button>
             ) : (
               <>
@@ -556,193 +537,35 @@ export const KuryePaneli: React.FC = () => {
                   type="button"
                   disabled={durumDegisiyor}
                   onClick={molaDurumunuDegistir}
-                  className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
+                  className={`h-9 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
                     moladaMi
                       ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300'
                       : 'bg-amber-950/70 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden md:inline">{moladaMi ? 'Moladan Çık' : 'Molaya Geç'}</span>
-                  <span className="md:hidden">{moladaMi ? 'Moladan Çık' : 'Mola'}</span>
+                  <span>{moladaMi ? 'Devam' : 'Mola'}</span>
                 </button>
 
                 <button
                   type="button"
                   disabled={durumDegisiyor}
                   onClick={nobetiKapat}
-                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-rose-950/70 hover:bg-rose-900/80 border-rose-700/70 text-rose-300"
+                  className="h-9 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-rose-950/70 hover:bg-rose-900/80 border-rose-700/70 text-rose-300"
                   title="Nöbeti Kapat (Çevrimdışı Ol)"
                 >
                   <Power className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden md:inline">Nöbeti Kapat</span>
-                  <span className="md:hidden">Kapat</span>
+                  <span>Kapat</span>
                 </button>
               </>
             )}
 
-            {/* Merkezi Sistem Bildirim Zili (Mobil + Masaüstü görünür) */}
             <KuryeSistemBildirimZili
               bildirimler={sistemBildirimleri}
               okunmamisSayisi={okunmamisSistemSayisi}
               onBildirimTiklandi={sistemBildirimineTiklandi}
               onTumunuOkunduYap={tumunuOkunduIsaretle}
             />
-
-            {/* Masaüstü Araçları */}
-            <div className="hidden md:flex items-center gap-2">
-              <TezgahBildirimCubugu
-                panelTuru="kurye"
-                onSesTesti={() => kuryeZiliCal('Korna Testi 🛵', 'Kurye arka plan paketi uyarısı hazır.', { sesTestiMi: true })}
-              />
-
-              <button
-                type="button"
-                onClick={() => setZilModaliAcik(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#240B2C] hover:bg-[#34123F] border border-[#4D1E57] text-amber-300 text-xs font-bold transition-all cursor-pointer"
-                title="Zil Sesi Seç & Ekle"
-              >
-                <Bell className="w-3.5 h-3.5" />
-                <span>Zil Seç &amp; Ekle</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAktifSekme('sozlesmeler')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#240B2C] hover:bg-[#34123F] border border-[#4D1E57] text-amber-300 text-xs font-bold transition-all cursor-pointer"
-                title="Onaylanan Sözleşmelerim ve Hukuki Belgeler"
-              >
-                <FileCheck2 className="w-3.5 h-3.5" />
-                <span>Sözleşmelerim</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSozlesmeModaliAcik(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#240B2C] hover:bg-[#34123F] border border-[#4D1E57] text-emerald-300 text-xs font-bold transition-all cursor-pointer"
-                title="Hızlı Sözleşme Onayı"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Hızlı Onay</span>
-              </button>
-
-              {androidIcinde && !pilMuafiyetiVar && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    androidPilOptimizasyonuIste();
-                    setTimeout(() => setPilMuafiyetiVar(androidPilMuafiyetiVarMi()), 1500);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/50 text-amber-300 text-xs font-bold transition-all cursor-pointer"
-                  title="Arka plan bildirimlerinin kesilmemesi için pil kısıtlamasını kaldır"
-                >
-                  <BatteryCharging className="w-3.5 h-3.5" />
-                  <span>Pil İzni</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={guvenliCikisYap}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 border border-rose-800/60 text-rose-300 text-xs font-bold transition-all cursor-pointer"
-                title="Güvenli Çıkış Yap"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Çıkış</span>
-              </button>
-            </div>
-
-            {/* Mobil Kompakt İşlem Menüsü (Başlığı kalabalıklaştırmaz) */}
-            <div className="relative md:hidden" ref={mobilMenuRef}>
-              <button
-                type="button"
-                onClick={() => setMobilMenuAcik((prev) => !prev)}
-                className="w-9 h-9 rounded-xl bg-[#240B2C] hover:bg-[#34123F] border border-[#4D1E57] text-purple-200 flex items-center justify-center cursor-pointer transition-all"
-                title="Kurye Araçları"
-              >
-                <MoreVertical className="w-4 h-4" />
-              </button>
-
-              {mobilMenuAcik && (
-                <div className="absolute right-0 mt-2 w-52 bg-[#1D0A20] border border-[#4D1E57] rounded-2xl shadow-2xl p-2 space-y-1.5 z-50">
-                  <div className="flex items-center justify-between px-2 py-1">
-                    <span className="text-[11px] font-bold text-purple-200">Korna & Zil</span>
-                    <TezgahBildirimCubugu
-                      panelTuru="kurye"
-                      onSesTesti={() => {
-                        kuryeZiliCal('Korna Testi 🛵', 'Kurye arka plan paketi uyarısı hazır.', {
-                          sesTestiMi: true
-                        });
-                        setMobilMenuAcik(false);
-                      }}
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobilMenuAcik(false);
-                      setZilModaliAcik(true);
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-[#290F30] hover:bg-[#371440] text-amber-300 text-xs font-bold cursor-pointer transition-all"
-                  >
-                    <Bell className="w-4 h-4 shrink-0" />
-                    <span>Zil Sesi Seç &amp; Ekle</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobilMenuAcik(false);
-                      setAktifSekme('sozlesmeler');
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-[#290F30] hover:bg-[#371440] text-amber-300 text-xs font-bold cursor-pointer transition-all"
-                  >
-                    <FileCheck2 className="w-4 h-4 shrink-0" />
-                    <span>Onaylanan Sözleşmelerim</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobilMenuAcik(false);
-                      setSozlesmeModaliAcik(true);
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-[#290F30] hover:bg-[#371440] text-emerald-300 text-xs font-bold cursor-pointer transition-all"
-                  >
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>Hızlı Sözleşme Onayı</span>
-                  </button>
-
-                  {androidIcinde && !pilMuafiyetiVar && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobilMenuAcik(false);
-                        androidPilOptimizasyonuIste();
-                        setTimeout(() => setPilMuafiyetiVar(androidPilMuafiyetiVarMi()), 1500);
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 text-amber-300 text-xs font-bold cursor-pointer transition-all"
-                    >
-                      <BatteryCharging className="w-4 h-4 shrink-0" />
-                      <span>Pil Kısıtlamasını Kaldır</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobilMenuAcik(false);
-                      guvenliCikisYap();
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 text-xs font-bold cursor-pointer transition-all"
-                  >
-                    <LogOut className="w-4 h-4 shrink-0" />
-                    <span>Güvenli Çıkış</span>
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </header>
@@ -769,7 +592,7 @@ export const KuryePaneli: React.FC = () => {
               </p>
               <p className="text-[11px] leading-relaxed text-amber-100/85">
                 Onay süreci tamamlanana kadar yeni paket kabul edemezsiniz. Bu süreçte
-                &ldquo;Sözleşmeler&rdquo; sekmesinden mühürlü belgelerinizi ve .tsr zaman
+                &ldquo;Ayarlar → Onaylanan Sözleşmelerim&rdquo; bölümünden mühürlü belgelerinizi ve .tsr zaman
                 damgası dosyalarınızı inceleyip indirebilirsiniz.
               </p>
             </div>
@@ -780,6 +603,13 @@ export const KuryePaneli: React.FC = () => {
           <div className="p-3 rounded-2xl bg-rose-950/75 border border-rose-500/50 text-rose-200 text-xs flex items-center gap-2.5 shadow-md">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>{sunucuHatasi}</span>
+          </div>
+        )}
+
+        {konumHataMesaji && !moladaMi && (
+          <div className="p-3 rounded-2xl bg-amber-950/70 border border-amber-500/50 text-amber-200 text-xs flex items-center gap-2.5 shadow-md">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{konumHataMesaji}</span>
           </div>
         )}
 
@@ -931,6 +761,9 @@ export const KuryePaneli: React.FC = () => {
         onSekmeDegistir={setAktifSekme}
         aktifPaketSayisi={toplamAktifGorevSayisi}
         teslimEdilenSayisi={tumTeslimEdilenler.length}
+        ayarlarAcik={ayarlarModaliAcik}
+        onAyarlarAc={() => setAyarlarModaliAcik(true)}
+        ayarlarUyarisi={androidIcinde && !pilMuafiyetiVar}
       />
 
       {/* Kurye QR & PIN Doğrulama Modalı (Mutfak ve Şube Siparişleri İçin) */}
@@ -980,6 +813,29 @@ export const KuryePaneli: React.FC = () => {
           onKaydedildi={() => {
             mesajGoster('Kurye alarm zil sesi ve seviyesi kaydedildi.');
           }}
+        />
+      )}
+
+      {/* Kurye Ayarlar & Araçlar Çekmecesi (Alt Menüden Açılır) */}
+      {ayarlarModaliAcik && (
+        <KuryeAyarlarModali
+          kuryeAdi={aktifKullanici?.ad_soyad || 'Kurye Personeli'}
+          kuryeDetay={[
+            aktifKullanici?.arac_tipi || 'Motorlu Kurye',
+            aktifKullanici?.ilce || 'Afyonkarahisar',
+            aktifKullanici?.plaka ? `Plaka: ${aktifKullanici.plaka}` : ''
+          ]
+            .filter(Boolean)
+            .join(' • ')}
+          onKapat={() => setAyarlarModaliAcik(false)}
+          onZilSecAc={() => setZilModaliAcik(true)}
+          onHizliOnayAc={() => setSozlesmeModaliAcik(true)}
+          onSozlesmelereGit={() => setAktifSekme('sozlesmeler')}
+          onCikisYap={guvenliCikisYap}
+          androidIcinde={androidIcinde}
+          pilMuafiyetiVar={pilMuafiyetiVar}
+          onPilDurumuGuncelle={() => setPilMuafiyetiVar(androidPilMuafiyetiVarMi())}
+          mesajGoster={mesajGoster}
         />
       )}
     </div>
