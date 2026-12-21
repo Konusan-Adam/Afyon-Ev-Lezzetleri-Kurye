@@ -106,19 +106,8 @@ export function useKuryeKonumYayini({
 
   // GPS takibi ve 15 saniyelik canlı sinyal (heartbeat)
   useEffect(() => {
-    const androidIcindeMi =
-      typeof window !== 'undefined' && Boolean((window as any).AfyonKuryeAndroid);
-    const sayfaGizliMi =
-      typeof document !== 'undefined' &&
-      (document.hidden || document.visibilityState === 'hidden');
-
     if (!temizKuryeId || !nobetAcik || moladaMi) {
       setYayinAktif(false);
-      return;
-    }
-
-    // Android uygulamasında ekran kapalı / arka plandayken GPS + heartbeat native DinleyiciServisi tarafından gönderilir
-    if (androidIcindeMi && sayfaGizliMi) {
       return;
     }
 
@@ -179,14 +168,6 @@ export function useKuryeKonumYayini({
       zorlaGonder: boolean = false
     ) => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-      if (
-        typeof window !== 'undefined' &&
-        Boolean((window as any).AfyonKuryeAndroid) &&
-        typeof document !== 'undefined' &&
-        (document.hidden || document.visibilityState === 'hidden')
-      ) {
-        return;
-      }
 
       if (
         !Number.isFinite(enlem) ||
@@ -281,14 +262,6 @@ export function useKuryeKonumYayini({
     // Hareket halinde veya konum tazelemede 7 saniyede bir GPS kontrolü
     periyodikInterval = setInterval(() => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-      if (
-        typeof window !== 'undefined' &&
-        Boolean((window as any).AfyonKuryeAndroid) &&
-        typeof document !== 'undefined' &&
-        (document.hidden || document.visibilityState === 'hidden')
-      ) {
-        return;
-      }
       navigator.geolocation.getCurrentPosition(
         (pos) => gpsBasarili(pos, false),
         (err) => {
@@ -303,14 +276,6 @@ export function useKuryeKonumYayini({
     // Kurye sabit beklerken dahi her 15 saniyede bir taze guncellenme_tarihi & son_sinyal_zamani heartbeat'i gönder
     heartbeatInterval = setInterval(() => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-      if (
-        typeof window !== 'undefined' &&
-        Boolean((window as any).AfyonKuryeAndroid) &&
-        typeof document !== 'undefined' &&
-        (document.hidden || document.visibilityState === 'hidden')
-      ) {
-        return;
-      }
 
       const simdi = Date.now();
       if (simdi - sonGonderimZamaniRef.current < HEARTBEAT_ARALIGI_MS - 1500) return;
@@ -345,12 +310,7 @@ export function useKuryeKonumYayini({
 
   // Taşınan paket listesi değiştiğinde ('yolda' <-> 'bosta') konumu ve durumu anında sunucuya yansıt
   useEffect(() => {
-    const androidIcindeMi =
-      typeof window !== 'undefined' && Boolean((window as any).AfyonKuryeAndroid);
-    const sayfaGizliMi =
-      typeof document !== 'undefined' &&
-      (document.hidden || document.visibilityState === 'hidden');
-    if (!temizKuryeId || !nobetAcik || moladaMi || (androidIcindeMi && sayfaGizliMi)) return;
+    if (!temizKuryeId || !nobetAcik || moladaMi) return;
 
     sonGonderimZamaniRef.current = Date.now();
     const mevcutKonum = sonGercekKonumRef.current;

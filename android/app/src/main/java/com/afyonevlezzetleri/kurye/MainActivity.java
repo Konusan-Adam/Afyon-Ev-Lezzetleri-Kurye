@@ -212,7 +212,13 @@ public class MainActivity extends Activity {
             if (!arkaPlanda && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(servisIntent);
             } else {
-                startService(servisIntent);
+                try {
+                    startService(servisIntent);
+                } catch (Exception hata) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(servisIntent);
+                    }
+                }
             }
         } catch (Exception ignored) {
         }
