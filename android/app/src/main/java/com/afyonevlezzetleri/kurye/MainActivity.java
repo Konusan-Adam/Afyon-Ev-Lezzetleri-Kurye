@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         DinleyiciServisi.uygulamaOnPlanda = true;
+        servisDurumunuBildir(false);
     }
 
     @Override
@@ -194,16 +195,26 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         if (!DinleyiciServisi.uygulamaOnPlanda) {
-            try {
-                SharedPreferences tercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
-                String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
-                if (kuryeId != null && !kuryeId.trim().isEmpty()) {
-                    Intent cevrimdisiIntent = new Intent(this, DinleyiciServisi.class);
-                    cevrimdisiIntent.setAction(DinleyiciServisi.EYLEM_ARKA_PLANA_CEVRIMDISI);
-                    startService(cevrimdisiIntent);
-                }
-            } catch (Exception ignored) {
+            servisDurumunuBildir(true);
+        }
+    }
+
+    private void servisDurumunuBildir(boolean arkaPlanda) {
+        try {
+            SharedPreferences tercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
+            String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
+            boolean gorevde = tercihler.getBoolean(ANAHTAR_GOREVDE, true);
+            if (kuryeId == null || kuryeId.trim().isEmpty() || !gorevde) {
+                return;
             }
+            Intent servisIntent = new Intent(this, DinleyiciServisi.class);
+            servisIntent.setAction(DinleyiciServisi.EYLEM_OTURUM_GUNCELLENDI);
+            if (!arkaPlanda && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(servisIntent);
+            } else {
+                startService(servisIntent);
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -211,9 +222,16 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (webGorunumu != null && webGorunumu.canGoBack()) {
             webGorunumu.goBack();
-        } else {
-            super.onBackPressed();
+            return;
         }
+        SharedPreferences tercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
+        String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
+        boolean gorevde = tercihler.getBoolean(ANAHTAR_GOREVDE, true);
+        if (kuryeId != null && !kuryeId.trim().isEmpty() && gorevde) {
+            moveTaskToBack(true);
+            return;
+        }
+        super.onBackPressed();
     }
 
     private String mimeTuruBelirle(String dosyaYolu) {

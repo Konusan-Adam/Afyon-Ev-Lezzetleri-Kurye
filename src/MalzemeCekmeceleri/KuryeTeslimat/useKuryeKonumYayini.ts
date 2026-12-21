@@ -64,14 +64,19 @@ export function useKuryeKonumYayini({
   }, [tasinanPaketAnahtari, tasinanPaketIdleri]);
 
   // Arka plana atılma / sekme kapanma / görünürlük dönüşü yönetimi
+  // Not: Ekran kilitlendiğinde, başka uygulamaya geçildiğinde veya panel alta alındığında
+  // kurye kesinlikle otomatik çevrimdışı yapılmaz; Android DinleyiciServisi arka planda devam eder.
   useEffect(() => {
     if (!temizKuryeId) return;
 
-    const cevrimdisiKapanisGonder = () => {
+    const androidIcindeMi =
+      typeof window !== 'undefined' && Boolean((window as any).AfyonKuryeAndroid);
+
+    const sadeceTarayiciKapanisGonder = () => {
+      if (androidIcindeMi || !nobetAcikRef.current) return;
       const simdi = Date.now();
       if (simdi - sonCevrimdisiZamaniRef.current < 800) return;
       sonCevrimdisiZamaniRef.current = simdi;
-      setYayinAktif(false);
       kuryeCevrimdisiYap(temizKuryeId, {
         keepalive: true,
         siparisId: tasinanPaketIdleriRef.current[0] || null
@@ -79,9 +84,7 @@ export function useKuryeKonumYayini({
     };
 
     const gorunurlukDegisti = () => {
-      if (document.hidden || document.visibilityState === 'hidden') {
-        cevrimdisiKapanisGonder();
-      } else if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible') {
         sonCevrimdisiZamaniRef.current = 0;
         onArkaPlandanDonusRef.current?.();
         setGorunurlukYenileSayaci((s) => s + 1);
@@ -89,24 +92,33 @@ export function useKuryeKonumYayini({
     };
 
     document.addEventListener('visibilitychange', gorunurlukDegisti);
-    window.addEventListener('pagehide', cevrimdisiKapanisGonder);
-    window.addEventListener('beforeunload', cevrimdisiKapanisGonder);
+    if (!androidIcindeMi) {
+      window.addEventListener('beforeunload', sadeceTarayiciKapanisGonder);
+    }
 
     return () => {
       document.removeEventListener('visibilitychange', gorunurlukDegisti);
-      window.removeEventListener('pagehide', cevrimdisiKapanisGonder);
-      window.removeEventListener('beforeunload', cevrimdisiKapanisGonder);
+      if (!androidIcindeMi) {
+        window.removeEventListener('beforeunload', sadeceTarayiciKapanisGonder);
+      }
     };
   }, [temizKuryeId]);
 
   // GPS takibi ve 15 saniyelik canlı sinyal (heartbeat)
   useEffect(() => {
+    const androidIcindeMi =
+      typeof window !== 'undefined' && Boolean((window as any).AfyonKuryeAndroid);
     const sayfaGizliMi =
       typeof document !== 'undefined' &&
       (document.hidden || document.visibilityState === 'hidden');
 
-    if (!temizKuryeId || !nobetAcik || moladaMi || sayfaGizliMi) {
+    if (!temizKuryeId || !nobetAcik || moladaMi) {
       setYayinAktif(false);
+      return;
+    }
+
+    // Android uygulamasında ekran kapalı / arka plandayken GPS + heartbeat native DinleyiciServisi tarafından gönderilir
+    if (androidIcindeMi && sayfaGizliMi) {
       return;
     }
 
@@ -167,7 +179,12 @@ export function useKuryeKonumYayini({
       zorlaGonder: boolean = false
     ) => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-      if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
+      if (
+        typeof window !== 'undefined' &&
+        Boolean((window as any).AfyonKuryeAndroid) &&
+        typeof document !== 'undefined' &&
+        (document.hidden || document.visibilityState === 'hidden')
+      ) {
         return;
       }
 
@@ -264,7 +281,12 @@ export function useKuryeKonumYayini({
     // Hareket halinde veya konum tazelemede 7 saniyede bir GPS kontrolü
     periyodikInterval = setInterval(() => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-      if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
+      if (
+        typeof window !== 'undefined' &&
+        Boolean((window as any).AfyonKuryeAndroid) &&
+        typeof document !== 'undefined' &&
+        (document.hidden || document.visibilityState === 'hidden')
+      ) {
         return;
       }
       navigator.geolocation.getCurrentPosition(
@@ -281,7 +303,12 @@ export function useKuryeKonumYayini({
     // Kurye sabit beklerken dahi her 15 saniyede bir taze guncellenme_tarihi & son_sinyal_zamani heartbeat'i gönder
     heartbeatInterval = setInterval(() => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-      if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
+      if (
+        typeof window !== 'undefined' &&
+        Boolean((window as any).AfyonKuryeAndroid) &&
+        typeof document !== 'undefined' &&
+        (document.hidden || document.visibilityState === 'hidden')
+      ) {
         return;
       }
 
@@ -318,10 +345,12 @@ export function useKuryeKonumYayini({
 
   // Taşınan paket listesi değiştiğinde ('yolda' <-> 'bosta') konumu ve durumu anında sunucuya yansıt
   useEffect(() => {
+    const androidIcindeMi =
+      typeof window !== 'undefined' && Boolean((window as any).AfyonKuryeAndroid);
     const sayfaGizliMi =
       typeof document !== 'undefined' &&
       (document.hidden || document.visibilityState === 'hidden');
-    if (!temizKuryeId || !nobetAcik || moladaMi || sayfaGizliMi) return;
+    if (!temizKuryeId || !nobetAcik || moladaMi || (androidIcindeMi && sayfaGizliMi)) return;
 
     sonGonderimZamaniRef.current = Date.now();
     const mevcutKonum = sonGercekKonumRef.current;

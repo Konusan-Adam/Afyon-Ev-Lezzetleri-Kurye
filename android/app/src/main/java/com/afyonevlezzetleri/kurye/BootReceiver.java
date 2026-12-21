@@ -19,7 +19,8 @@ public class BootReceiver extends BroadcastReceiver {
 
         SharedPreferences tercihler = baglam.getSharedPreferences(MainActivity.TERCIH_ADI, Context.MODE_PRIVATE);
         String kuryeId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
-        if (kuryeId == null || kuryeId.isEmpty()) {
+        boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
+        if (kuryeId == null || kuryeId.trim().isEmpty() || !gorevde) {
             return;
         }
 

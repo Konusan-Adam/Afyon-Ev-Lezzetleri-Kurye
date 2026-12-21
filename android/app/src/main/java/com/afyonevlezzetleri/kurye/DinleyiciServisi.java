@@ -79,6 +79,8 @@ public class DinleyiciServisi extends Service {
     private LocationListener konumDinleyici;
     private volatile Location sonKonum;
     private volatile boolean konumTakibiAktif = false;
+    private long sonKonumGonderimZamaniMs = 0L;
+    private long sonProfilSinyalZamaniMs = 0L;
     private final Set<String> bilinenSiparisler = new HashSet<>();
     private final Set<String> bilinenIptaller = new HashSet<>();
     private final Map<String, String> sonZamanHaritasi = new HashMap<>();
@@ -95,10 +97,11 @@ public class DinleyiciServisi extends Service {
         PowerManager gucYonetimi = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (gucYonetimi != null) {
             kismiKilit = gucYonetimi.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AfyonKurye::DinleyiciKilidi");
-            kismiKilit.acquire(10 * 60 * 1000L);
+            kismiKilit.setReferenceCounted(false);
+            kismiKilit.acquire(15 * 60 * 1000L);
         }
 
-        startForeground(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur("Afyon Kurye aktif — sipariş bildirimleri hazır."));
+        startForeground(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur("Afyon Kurye aktif — arka plan takibi ve bildirimler hazır."));
         canliDinlemeyiBaslat();
     }
 
@@ -121,21 +124,26 @@ public class DinleyiciServisi extends Service {
             );
         } else if (EYLEM_ZIL_SUSTUR.equals(eylem)) {
             alarmiSustur();
-        } else if (EYLEM_ARKA_PLANA_CEVRIMDISI.equals(eylem)) {
-            konumTakibiniDurdur();
-            arkaPlandaCevrimdisiGonderAsync();
         } else if (EYLEM_OTURUM_GUNCELLENDI.equals(eylem)) {
             SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
             String kuryeAdi = tercihler.getString(MainActivity.ANAHTAR_KURYE_ADI, "Kurye");
+            String aktifRol = tercihler.getString(MainActivity.ANAHTAR_ROL, "kurye");
             boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
-            if (!gorevde || !uygulamaOnPlanda) {
+            boolean kuryeRolu = kuryeRoluMu(aktifRol);
+
+            if (!gorevde || uygulamaOnPlanda) {
                 konumTakibiniDurdur();
+            } else if (kuryeRolu) {
+                konumTakibiniBaslat();
             }
+
             NotificationManager bildirimYoneticisi = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (bildirimYoneticisi != null) {
                 bildirimYoneticisi.notify(
                     ON_PLAN_BILDIRIM_ID,
-                    gorevBildirimiOlustur(kuryeAdi + (gorevde ? " görevde — canlı paket takibi açık." : " pasif/molada."))
+                    gorevBildirimiOlustur(
+                        kuryeAdi + (gorevde ? " görevde — arka plan konum & paket takibi açık." : " pasif/molada.")
+                    )
                 );
             }
         }
@@ -145,8 +153,6 @@ public class DinleyiciServisi extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         uygulamaOnPlanda = false;
-        konumTakibiniDurdur();
-        arkaPlandaCevrimdisiGonderAsync();
         super.onTaskRemoved(rootIntent);
     }
 
@@ -154,9 +160,6 @@ public class DinleyiciServisi extends Service {
     public void onDestroy() {
         alarmiSustur();
         konumTakibiniDurdur();
-        if (!uygulamaOnPlanda) {
-            arkaPlandaCevrimdisiGonderAsync();
-        }
         if (zamanlayici != null) {
             zamanlayici.shutdownNow();
         }
@@ -368,6 +371,21 @@ public class DinleyiciServisi extends Service {
         }
     }
 
+    private boolean kuryeRoluMu(String rol) {
+        String temiz = rol != null ? rol.trim().toLowerCase(Locale.ROOT) : "kurye";
+        if (temiz.isEmpty()) return true;
+        return !"mutfak".equals(temiz)
+            && !"ev_mutfagi".equals(temiz)
+            && !"restoran".equals(temiz)
+            && !"asci".equals(temiz)
+            && !"sube".equals(temiz)
+            && !"gel_al_subesi".equals(temiz)
+            && !"sube_yoneticisi".equals(temiz)
+            && !"admin".equals(temiz)
+            && !"patron".equals(temiz)
+            && !"super_admin".equals(temiz);
+    }
+
     private boolean konumIzniVarMi() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -378,10 +396,17 @@ public class DinleyiciServisi extends Service {
         if (konumTakibiAktif || !konumIzniVarMi()) return;
 
         anaIsParcacigi.post(() -> {
-            if (konumTakibiAktif) return;
+            if (konumTakibiAktif || uygulamaOnPlanda) return;
             try {
                 konumYoneticisi = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
                 if (konumYoneticisi == null) return;
+
+                if (konumDinleyici != null) {
+                    try {
+                        konumYoneticisi.removeUpdates(konumDinleyici);
+                    } catch (Exception ignored) {
+                    }
+                }
 
                 konumDinleyici = new LocationListener() {
                     @Override
@@ -452,8 +477,48 @@ public class DinleyiciServisi extends Service {
                     konumYoneticisi.removeUpdates(konumDinleyici);
                 } catch (Exception ignored) {
                 }
+                konumDinleyici = null;
             }
         });
+    }
+
+    private Location guncelKonumGetir() {
+        if (konumGecerliMi(sonKonum)) {
+            return sonKonum;
+        }
+        if (!konumIzniVarMi()) {
+            return null;
+        }
+        try {
+            LocationManager yonetici = konumYoneticisi != null
+                ? konumYoneticisi
+                : (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (yonetici == null) return null;
+
+            Location gps = yonetici.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                ? yonetici.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                : null;
+            Location ag = yonetici.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                ? yonetici.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                : null;
+
+            Location secilen = null;
+            if (konumGecerliMi(gps) && konumGecerliMi(ag)) {
+                secilen = gps.getTime() >= ag.getTime() ? gps : ag;
+            } else if (konumGecerliMi(gps)) {
+                secilen = gps;
+            } else if (konumGecerliMi(ag)) {
+                secilen = ag;
+            }
+            if (secilen != null) {
+                sonKonum = secilen;
+            }
+            return secilen;
+        } catch (SecurityException ignored) {
+            return null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private boolean konumGecerliMi(Location konum) {
@@ -498,43 +563,88 @@ public class DinleyiciServisi extends Service {
         return bicim.format(new Date());
     }
 
-    private void arkaPlandaCevrimdisiGonderAsync() {
-        SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
-        String aktifKimlik = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
-        String aktifRol = tercihler.getString(MainActivity.ANAHTAR_ROL, "kurye");
-        if (aktifKimlik == null || aktifKimlik.trim().isEmpty()) return;
-        if (!"kurye".equalsIgnoreCase(aktifRol != null ? aktifRol.trim() : "kurye")) return;
+    private void kuryeArkaPlanSinyaliGonder(SharedPreferences tercihler, String kuryeId) {
+        long simdiMs = System.currentTimeMillis();
+        if (simdiMs - sonKonumGonderimZamaniMs < 11000L) {
+            return;
+        }
+        sonKonumGonderimZamaniMs = simdiMs;
 
-        final String temizKuryeId = aktifKimlik.trim();
-        new Thread(() -> {
-            kuryeCevrimdisiKaydet("kullanicilar", temizKuryeId);
-            kuryeCevrimdisiKaydet("kurye_konumlari", temizKuryeId);
-            kuryeCevrimdisiKaydet("kuryeler", temizKuryeId);
-        }, "AfyonKuryeCevrimdisi").start();
-    }
-
-    private void kuryeCevrimdisiKaydet(String koleksiyon, String kuryeId) {
-        HttpURLConnection baglanti = null;
         try {
-            String simdi = utcIsoTarih();
-            JSONObject veriObj = new JSONObject()
+            String kuryeAdi = tercihler.getString(MainActivity.ANAHTAR_KURYE_ADI, "Kurye");
+            String telefon = tercihler.getString(MainActivity.ANAHTAR_KURYE_TELEFON, "");
+            String aracTipi = tercihler.getString(MainActivity.ANAHTAR_ARAC_TIPI, "Motosiklet");
+            String plaka = tercihler.getString(MainActivity.ANAHTAR_PLAKA, "");
+            String aktifSiparisId = tercihler.getString(MainActivity.ANAHTAR_AKTIF_SIPARIS_ID, "");
+            String temizSiparisId = aktifSiparisId != null ? aktifSiparisId.trim() : "";
+
+            boolean yoldaMi = !temizSiparisId.isEmpty();
+            String durum = yoldaMi ? "yolda" : "bosta";
+            String simdiIso = utcIsoTarih();
+
+            JSONObject konumVeri = new JSONObject()
                 .put("id", kuryeId)
                 .put("kurye_id", kuryeId)
-                .put("durum", "cevrimdisi")
-                .put("aktif_mi", false)
-                .put("cevrimici_mi", false)
-                .put("musait_mi", false)
+                .put("kurye_adi", (kuryeAdi != null && !kuryeAdi.trim().isEmpty()) ? kuryeAdi.trim() : "Kurye")
+                .put("kurye_telefon", telefon != null ? telefon : "")
+                .put("arac_tipi", (aracTipi != null && !aracTipi.trim().isEmpty()) ? aracTipi : "Motosiklet")
+                .put("plaka", plaka != null ? plaka : "")
+                .put("siparis_id", yoldaMi ? temizSiparisId : JSONObject.NULL)
+                .put("durum", durum)
+                .put("aktif_mi", true)
+                .put("cevrimici_mi", true)
+                .put("musait_mi", !yoldaMi)
                 .put("molada_mi", false)
-                .put("gorevde_mi", false)
-                .put("gps_aktif_mi", false)
-                .put("tamamlandi_mi", true)
-                .put("son_durum_zamani", simdi)
-                .put("son_sinyal_zamani", simdi)
-                .put("guncellenme_tarihi", simdi);
+                .put("gorevde_mi", true)
+                .put("gps_aktif_mi", true)
+                .put("tamamlandi_mi", false)
+                .put("batarya_yuzde", bataryaYuzdesiOku())
+                .put("son_durum_zamani", simdiIso)
+                .put("son_sinyal_zamani", simdiIso)
+                .put("guncellenme_tarihi", simdiIso)
+                .put("guncellenme_zamani", simdiIso);
 
+            Location konum = guncelKonumGetir();
+            if (konumGecerliMi(konum)) {
+                float hamHiz = konum.hasSpeed() ? konum.getSpeed() : 0f;
+                int hizKmh = hamHiz > 0f ? Math.round(hamHiz * 3.6f) : 0;
+                int dogrulukM = konum.hasAccuracy() ? Math.max(0, Math.round(konum.getAccuracy())) : 0;
+                konumVeri.put("enlem", konum.getLatitude());
+                konumVeri.put("boylam", konum.getLongitude());
+                konumVeri.put("anlik_hiz_kmh", hizKmh);
+                konumVeri.put("dogruluk_m", dogrulukM);
+            }
+
+            belgeKaydetIstegi("kurye_konumlari", kuryeId, konumVeri);
+
+            if (simdiMs - sonProfilSinyalZamaniMs >= 24000L) {
+                sonProfilSinyalZamaniMs = simdiMs;
+                JSONObject durumVeri = new JSONObject()
+                    .put("id", kuryeId)
+                    .put("kurye_id", kuryeId)
+                    .put("durum", durum)
+                    .put("aktif_mi", true)
+                    .put("cevrimici_mi", true)
+                    .put("musait_mi", !yoldaMi)
+                    .put("molada_mi", false)
+                    .put("gorevde_mi", true)
+                    .put("siparis_id", yoldaMi ? temizSiparisId : JSONObject.NULL)
+                    .put("son_durum_zamani", simdiIso)
+                    .put("son_sinyal_zamani", simdiIso)
+                    .put("guncellenme_tarihi", simdiIso);
+                belgeKaydetIstegi("kullanicilar", kuryeId, durumVeri);
+                belgeKaydetIstegi("kuryeler", kuryeId, durumVeri);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void belgeKaydetIstegi(String koleksiyon, String belgeId, JSONObject veriObj) {
+        HttpURLConnection baglanti = null;
+        try {
             JSONObject govdeObj = new JSONObject()
                 .put("koleksiyon", koleksiyon)
-                .put("belge_id", kuryeId)
+                .put("belge_id", belgeId)
                 .put("merge", true)
                 .put("veri", veriObj);
 
@@ -572,11 +682,17 @@ public class DinleyiciServisi extends Service {
             }
 
             // Ön plandayken WebView periyodik api.php sorgulaması ve GPS yayını aktiftir.
-            // Arka planda kurye konum/müsaitlik yayını kesinlikle durdurulur (ekran/uygulama kapalıyken müsait kalmaz).
             if (uygulamaOnPlanda) {
+                konumTakibiniDurdur();
                 return;
             }
-            konumTakibiniDurdur();
+
+            if (kismiKilit != null) {
+                try {
+                    kismiKilit.acquire(15 * 60 * 1000L);
+                } catch (Exception ignored) {
+                }
+            }
 
             String temizKimlik = aktifKimlik.trim();
             String temizRol = aktifRol != null ? aktifRol.trim().toLowerCase(Locale.ROOT) : "kurye";
@@ -585,16 +701,24 @@ public class DinleyiciServisi extends Service {
                 || "ev_mutfagi".equals(temizRol)
                 || "restoran".equals(temizRol)
                 || "asci".equals(temizRol)) {
-                aktifSiparisleriKontrolEt("siparisler", "mutfak_id", temizKimlik, false, temizRol);
+                konumTakibiniDurdur();
+                aktifSiparisleriKontrolEt("siparisler", "mutfak_id", temizKimlik, false, temizRol, temizKimlik);
             } else if ("sube".equals(temizRol)
                 || "gel_al_subesi".equals(temizRol)
                 || "sube_yoneticisi".equals(temizRol)) {
-                aktifSiparisleriKontrolEt("sube_siparisleri", "sube_id", temizKimlik, true, temizRol);
+                konumTakibiniDurdur();
+                aktifSiparisleriKontrolEt("sube_siparisleri", "sube_id", temizKimlik, true, temizRol, temizKimlik);
             } else if ("admin".equals(temizRol)
                 || "patron".equals(temizRol)
                 || "super_admin".equals(temizRol)) {
-                aktifSiparisleriKontrolEt("siparisler", null, null, false, temizRol);
-                aktifSiparisleriKontrolEt("sube_siparisleri", null, null, true, temizRol);
+                konumTakibiniDurdur();
+                aktifSiparisleriKontrolEt("siparisler", null, null, false, temizRol, temizKimlik);
+                aktifSiparisleriKontrolEt("sube_siparisleri", null, null, true, temizRol, temizKimlik);
+            } else {
+                konumTakibiniBaslat();
+                kuryeArkaPlanSinyaliGonder(tercihler, temizKimlik);
+                aktifSiparisleriKontrolEt("siparisler", null, null, false, temizRol, temizKimlik);
+                aktifSiparisleriKontrolEt("sube_siparisleri", null, null, true, temizRol, temizKimlik);
             }
         }, 3, 6, TimeUnit.SECONDS);
     }
@@ -604,7 +728,8 @@ public class DinleyiciServisi extends Service {
         String filtreAlani,
         String filtreDegeri,
         boolean subeSiparisiMi,
-        String aktifRol
+        String aktifRol,
+        String aktifKullaniciKimligi
     ) {
         HttpURLConnection baglanti = null;
         try {
@@ -695,10 +820,13 @@ public class DinleyiciServisi extends Service {
                     }
                 }
 
+                String eslesenKimlik = (filtreDegeri != null && !filtreDegeri.isEmpty())
+                    ? filtreDegeri
+                    : aktifKullaniciKimligi;
                 String izlemeAnahtari = koleksiyonAdi + ":" + belgeKimligi;
                 boolean iptalEdildiMi = "iptal".equals(durum) || "iptal_edildi".equals(durum);
                 if (iptalEdildiMi && !bilinenIptaller.contains(izlemeAnahtari)) {
-                    boolean banaAit = filtreDegeri != null && !filtreDegeri.isEmpty() && filtreDegeri.equals(atananKurye);
+                    boolean banaAit = eslesenKimlik != null && !eslesenKimlik.isEmpty() && eslesenKimlik.equals(atananKurye);
                     if (banaAit || adminRolu) {
                         bilinenIptaller.add(izlemeAnahtari);
                         alarmTetikle("Sipariş İptal Edildi", "#" + kod + " numaralı görev iptal edildi.", false, 6, false);
@@ -714,7 +842,9 @@ public class DinleyiciServisi extends Service {
                 } else if (adminRolu) {
                     yeniGorevHazir = "onay_bekliyor".equals(durum) || "paketlendi".equals(durum) || "teslime_hazir".equals(durum);
                 } else {
-                    boolean kuryeyeAtandi = filtreDegeri != null && !filtreDegeri.isEmpty() && filtreDegeri.equals(atananKurye);
+                    boolean kuryeyeAtandi = aktifKullaniciKimligi != null
+                        && !aktifKullaniciKimligi.isEmpty()
+                        && aktifKullaniciKimligi.equals(atananKurye);
                     boolean paketHazir = "paketlendi".equals(durum) || "teslime_hazir".equals(durum);
                     yeniGorevHazir = paketHazir && (atananKurye.isEmpty() || kuryeyeAtandi);
                 }
