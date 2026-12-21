@@ -372,6 +372,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void konumIzniIste() {
+            aktivite.runOnUiThread(() -> aktivite.gerekliIzinleriIste());
+        }
+
+        @JavascriptInterface
         public void gorevDurumuAyarla(boolean gorevde) {
             SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
             tercihler.edit()

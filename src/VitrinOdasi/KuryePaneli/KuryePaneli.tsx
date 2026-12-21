@@ -44,6 +44,7 @@ import { kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZil
 import { zilAyariniYukle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
 import {
   androidGorevDurumuAyarla,
+  androidKonumIzniIste,
   androidKonumProfiliAyarla,
   androidOrtamiMi,
   androidOturumAyarla,
@@ -370,6 +371,20 @@ export const KuryePaneli: React.FC = () => {
 
   const nobeteBasla = async () => {
     if (durumDegisiyor || !kuryeId) return;
+    if (androidIcinde) {
+      androidKonumIzniIste();
+    }
+    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      try {
+        navigator.geolocation.getCurrentPosition(
+          () => {},
+          () => {},
+          { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
+        );
+      } catch {
+        // Yoksay — useKuryeKonumYayini hata mesajını gösterecek
+      }
+    }
     setDurumDegisiyor(true);
     setNobetAcik(true);
     setMoladaMi(false);

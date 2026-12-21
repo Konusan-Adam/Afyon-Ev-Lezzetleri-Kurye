@@ -8,6 +8,7 @@ export interface AfyonKuryeAndroidKopru {
   zilSustur?: () => void;
   pilMuafiyetiVarMi?: () => boolean;
   pilOptimizasyonuIste?: () => void;
+  konumIzniIste?: () => void;
   uygulamaSurumu?: () => string;
   apkGuncelleIndirVeKur?: (indirmeUrl: string) => void;
 }
@@ -117,6 +118,14 @@ export function androidPilMuafiyetiVarMi(): boolean {
 export function androidPilOptimizasyonuIste(): void {
   try {
     kopruGetir()?.pilOptimizasyonuIste?.();
+  } catch {
+    // Tarayıcı ortamında sessiz geçiş
+  }
+}
+
+export function androidKonumIzniIste(): void {
+  try {
+    kopruGetir()?.konumIzniIste?.();
   } catch {
     // Tarayıcı ortamında sessiz geçiş
   }

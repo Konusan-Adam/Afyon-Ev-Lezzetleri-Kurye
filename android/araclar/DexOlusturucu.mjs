@@ -75,6 +75,10 @@ class KodBirlestirici {
     this.ogeler.push({ tip: 'branch21t', opcode: 0x39, v, hedefEtiket });
     return this;
   }
+  ifLt(vA, vB, hedefEtiket) {
+    this.ogeler.push({ tip: 'branch22t', opcode: 0x34, vA, vB, hedefEtiket });
+    return this;
+  }
   git(hedefEtiket) {
     this.ogeler.push({ tip: 'goto16', opcode: 0x29, hedefEtiket });
     return this;
@@ -86,7 +90,7 @@ class KodBirlestirici {
         this.etiketKonumlari.set(o.ad, imlec);
       } else if (o.tip === 'insns') {
         imlec += o.birimler.length;
-      } else if (o.tip === 'branch21t' || o.tip === 'goto16') {
+      } else if (o.tip === 'branch21t' || o.tip === 'branch22t' || o.tip === 'goto16') {
         imlec += 2;
       }
     }
@@ -102,6 +106,12 @@ class KodBirlestirici {
         if (hedef === undefined) throw new Error(`Etiket bulunamadı: ${o.hedefEtiket}`);
         const fark = (hedef - imlec) & 0xffff;
         birimler.push(((o.v & 0xff) << 8) | o.opcode, fark);
+        imlec += 2;
+      } else if (o.tip === 'branch22t') {
+        const hedef = this.etiketKonumlari.get(o.hedefEtiket);
+        if (hedef === undefined) throw new Error(`Etiket bulunamadı: ${o.hedefEtiket}`);
+        const fark = (hedef - imlec) & 0xffff;
+        birimler.push(((o.vB & 0xf) << 12) | ((o.vA & 0xf) << 8) | o.opcode, fark);
         imlec += 2;
       } else if (o.tip === 'goto16') {
         const hedef = this.etiketKonumlari.get(o.hedefEtiket);
@@ -127,6 +137,15 @@ const Op = {
   constString: (v, strIdx) => [((v & 0xff) << 8) | 0x001a, strIdx & 0xffff],
   checkCast: (v, typeIdx) => [((v & 0xff) << 8) | 0x001f, typeIdx & 0xffff],
   newInstance: (v, typeIdx) => [((v & 0xff) << 8) | 0x0022, typeIdx & 0xffff],
+  newArray: (vDest, vSize, typeIdx) => [
+    ((vSize & 0xf) << 12) | ((vDest & 0xf) << 8) | 0x0023,
+    typeIdx & 0xffff
+  ],
+  aputObject: (vSrc, vArray, vIndex) => [
+    ((vSrc & 0xff) << 8) | 0x004d,
+    ((vIndex & 0xff) << 8) | (vArray & 0xff)
+  ],
+  sgetInt: (vDest, fieldIdx) => [((vDest & 0xff) << 8) | 0x0060, fieldIdx & 0xffff],
   igetObject: (vDest, vObj, fieldIdx) => [
     ((vObj & 0xf) << 12) | ((vDest & 0xf) << 8) | 0x0054,
     fieldIdx & 0xffff
@@ -164,6 +183,7 @@ export function dexOlustur({
   const paketYolu = paketKimligi.replace(/\./g, '/');
   const T_MAIN = `L${paketYolu}/MainActivity;`;
   const T_VARLIK = `L${paketYolu}/VarlikYukleyiciIstemci;`;
+  const T_KONUM_WCC = `L${paketYolu}/KonumWebChromeIstemci;`;
   const T_KOPRU = `L${paketYolu}/KuryeKopru;`;
   const T_SERVIS = `L${paketYolu}/DinleyiciServisi;`;
   const T_BOOT = `L${paketYolu}/BootReceiver;`;
@@ -248,10 +268,18 @@ export function dexOlustur({
   const STR_ACTION_VIEW = metinEkle('android.intent.action.VIEW');
   const STR_ACTION_BATTERY = metinEkle('android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS');
   const STR_PKG_URI = metinEkle(`package:${paketKimligi}`);
+  const STR_BASLANGIC_KAYNAK = metinEkle('https://appassets.androidplatform.net');
+  const STR_BASLANGIC_KAYNAK_SL = metinEkle('https://appassets.androidplatform.net/');
+  const STR_PERM_FINE_LOC = metinEkle('android.permission.ACCESS_FINE_LOCATION');
+  const STR_PERM_COARSE_LOC = metinEkle('android.permission.ACCESS_COARSE_LOCATION');
+  const STR_PERM_CAMERA = metinEkle('android.permission.CAMERA');
 
   const T_OBJ = tipEkle('Ljava/lang/Object;');
   const T_STR = tipEkle('Ljava/lang/String;');
+  const T_STR_ARR = tipEkle('[Ljava/lang/String;');
   const T_ACT = tipEkle('Landroid/app/Activity;');
+  const T_BUILD_VER = tipEkle('Landroid/os/Build$VERSION;');
+  const T_GEO_CB = tipEkle('Landroid/webkit/GeolocationPermissions$Callback;');
   const T_CTX = tipEkle('Landroid/content/Context;');
   const T_BND = tipEkle('Landroid/os/Bundle;');
   const T_VIEW = tipEkle('Landroid/view/View;');
@@ -280,6 +308,7 @@ export function dexOlustur({
   tipEkle('[Ljava/lang/String;');
 
   // Alanlar
+  const F_BUILD_SDK_INT = alanEkle(T_BUILD_VER, 'SDK_INT', 'I');
   const F_VARLIK_AKTIVITE = alanEkle(T_VARLIK, 'aktivite', T_ACT);
   const F_KOPRU_AKTIVITE = alanEkle(T_KOPRU, 'aktivite', T_ACT);
 
@@ -300,6 +329,7 @@ export function dexOlustur({
   const M_ACT_GET_SP = metotEkle(T_ACT, 'getSharedPreferences', T_SP, [T_STR, 'I']);
   const M_ACT_GET_ASSETS = metotEkle(T_ACT, 'getAssets', T_AM, []);
   const M_ACT_START_ACT = metotEkle(T_ACT, 'startActivity', 'V', [T_INTENT]);
+  const M_ACT_REQ_PERMS = metotEkle(T_ACT, 'requestPermissions', 'V', [T_STR_ARR, 'I']);
 
   const M_AM_OPEN = metotEkle(T_AM, 'open', T_IS, [T_STR]);
   const M_URLC_GUESS = metotEkle(T_URLC, 'guessContentTypeFromName', T_STR, [T_STR]);
@@ -321,6 +351,7 @@ export function dexOlustur({
 
   const M_WVC_INIT = metotEkle(T_WVC, '<init>', 'V', []);
   const M_WCC_INIT = metotEkle(T_WCC, '<init>', 'V', []);
+  const M_GEO_CB_INVOKE = metotEkle(T_GEO_CB, 'invoke', 'V', [T_STR, 'Z', 'Z']);
   const M_WRQ_URL = metotEkle(T_WRQ, 'getUrl', T_URI, []);
 
   const M_URI_PARSE = metotEkle(T_URI, 'parse', T_URI, [T_STR]);
@@ -350,6 +381,12 @@ export function dexOlustur({
   const M_VARLIK_INIT = metotEkle(T_VARLIK, '<init>', 'V', [T_ACT]);
   const M_VARLIK_INTERCEPT = metotEkle(T_VARLIK, 'shouldInterceptRequest', T_WRS, [T_WV, T_WRQ]);
 
+  const M_KONUM_WCC_INIT = metotEkle(T_KONUM_WCC, '<init>', 'V', []);
+  const M_KONUM_WCC_GEO = metotEkle(T_KONUM_WCC, 'onGeolocationPermissionsShowPrompt', 'V', [
+    T_STR,
+    T_GEO_CB
+  ]);
+
   const M_KOPRU_INIT = metotEkle(T_KOPRU, '<init>', 'V', [T_ACT]);
   const M_KOPRU_OTURUM_AYARLA = metotEkle(T_KOPRU, 'oturumAyarla', 'V', [T_STR, T_STR, T_STR]);
   const M_KOPRU_OTURUM_KAPAT = metotEkle(T_KOPRU, 'oturumKapat', 'V', []);
@@ -358,6 +395,7 @@ export function dexOlustur({
   const M_KOPRU_ZIL_SUSTUR = metotEkle(T_KOPRU, 'zilSustur', 'V', []);
   const M_KOPRU_PIL_VAR = metotEkle(T_KOPRU, 'pilMuafiyetiVarMi', 'Z', []);
   const M_KOPRU_PIL_ISTE = metotEkle(T_KOPRU, 'pilOptimizasyonuIste', 'V', []);
+  const M_KOPRU_KONUM_IZIN = metotEkle(T_KOPRU, 'konumIzniIste', 'V', []);
   const M_KOPRU_SURUM = metotEkle(T_KOPRU, 'uygulamaSurumu', T_STR, []);
   const M_KOPRU_GUNCELLE = metotEkle(T_KOPRU, 'apkGuncelleIndirVeKur', 'V', [T_STR]);
 
@@ -528,38 +566,96 @@ export function dexOlustur({
   const tryStart = varlikDerlenen.etiketler.get('varlikAcBas');
   const tryEnd = varlikDerlenen.etiketler.get('varlikAcSon');
 
-  // MainActivity.onCreate: https://appassets.androidplatform.net/index.html üzerinden aç
-  const mainOnCreateKod = kodHazirla(M_MAIN_ONCREATE, 3, 3, [
-    Op.invokeSuper(mIdx(M_ACT_ONCREATE), [3, 4]),
-    Op.const4(0, 1),
-    Op.invokeVirtual(mIdx(M_ACT_REQ_FEAT), [3, 0]),
-    Op.newInstance(0, tIdx(T_WV)),
-    Op.invokeDirect(mIdx(M_WV_INIT), [0, 3]),
-    Op.const32(1, 0xff0c020e),
-    Op.invokeVirtual(mIdx(M_WV_BG), [0, 1]),
-    Op.invokeVirtual(mIdx(M_WV_SETTINGS), [0]),
-    Op.moveResultObject(1),
-    Op.const4(2, 1),
-    Op.invokeVirtual(mIdx(M_WVS_JS), [1, 2]),
-    Op.invokeVirtual(mIdx(M_WVS_DOM), [1, 2]),
-    Op.invokeVirtual(mIdx(M_WVS_DB), [1, 2]),
-    Op.invokeVirtual(mIdx(M_WVS_GEO), [1, 2]),
-    Op.invokeVirtual(mIdx(M_WVS_FILE), [1, 2]),
-    Op.newInstance(1, tIdx(T_KOPRU)),
-    Op.invokeDirect(mIdx(M_KOPRU_INIT), [1, 3]),
-    Op.constString(2, sIdx(STR_KOPRU_ADI)),
-    Op.invokeVirtual(mIdx(M_WV_ADD_JS), [0, 1, 2]),
-    Op.newInstance(1, tIdx(T_VARLIK)),
-    Op.invokeDirect(mIdx(M_VARLIK_INIT), [1, 3]),
-    Op.invokeVirtual(mIdx(M_WV_SET_WVC), [0, 1]),
-    Op.newInstance(1, tIdx(T_WCC)),
-    Op.invokeDirect(mIdx(M_WCC_INIT), [1]),
-    Op.invokeVirtual(mIdx(M_WV_SET_WCC), [0, 1]),
-    Op.invokeVirtual(mIdx(M_ACT_SET_CV), [3, 0]),
-    Op.constString(1, sIdx(STR_BASLANGIC_URL)),
-    Op.invokeVirtual(mIdx(M_WV_LOAD), [0, 1]),
-    Op.returnVoid()
-  ]);
+  // KonumWebChromeIstemci.onGeolocationPermissionsShowPrompt(String origin, Callback callback)
+  // locals = 3 (v0..v2), ins = 3 (v3=this, v4=origin, v5=callback), outs = 4
+  const konumWccKb = new KodBirlestirici();
+  konumWccKb
+    .ifEqz(5, 'cikis')
+    .ifEqz(4, 'reddet')
+    .ekle(Op.constString(0, sIdx(STR_BASLANGIC_KAYNAK)))
+    .ekle(Op.invokeVirtual(mIdx(M_STR_EQ_IGN), [0, 4]))
+    .ekle(Op.moveResult(1))
+    .ifNez(1, 'izinVer')
+    .ekle(Op.constString(0, sIdx(STR_BASLANGIC_KAYNAK_SL)))
+    .ekle(Op.invokeVirtual(mIdx(M_STR_EQ_IGN), [0, 4]))
+    .ekle(Op.moveResult(1))
+    .ifEqz(1, 'reddet')
+    .etiket('izinVer')
+    .ekle(Op.const4(0, 1))
+    .ekle(Op.const4(1, 0))
+    .ekle(Op.invokeInterface(mIdx(M_GEO_CB_INVOKE), [5, 4, 0, 1]))
+    .ekle(Op.returnVoid())
+    .etiket('reddet')
+    .ekle(Op.const4(0, 0))
+    .ekle(Op.const4(1, 0))
+    .ekle(Op.invokeInterface(mIdx(M_GEO_CB_INVOKE), [5, 4, 0, 1]))
+    .etiket('cikis')
+    .ekle(Op.returnVoid());
+
+  const konumWccGeoKod = kodHazirla(M_KONUM_WCC_GEO, 3, 4, [konumWccKb.derle().birimler]);
+
+  // MainActivity.onCreate: KonumWebChromeIstemci bağla ve açılışta zorunlu konum/kamera izni iste
+  const mainOnCreateKb = new KodBirlestirici();
+  mainOnCreateKb
+    .ekle(Op.invokeSuper(mIdx(M_ACT_ONCREATE), [3, 4]))
+    .ekle(Op.const4(0, 1))
+    .ekle(Op.invokeVirtual(mIdx(M_ACT_REQ_FEAT), [3, 0]))
+    .ekle(Op.newInstance(0, tIdx(T_WV)))
+    .ekle(Op.invokeDirect(mIdx(M_WV_INIT), [0, 3]))
+    .ekle(Op.const32(1, 0xff0c020e))
+    .ekle(Op.invokeVirtual(mIdx(M_WV_BG), [0, 1]))
+    .ekle(Op.invokeVirtual(mIdx(M_WV_SETTINGS), [0]))
+    .ekle(Op.moveResultObject(1))
+    .ekle(Op.const4(2, 1))
+    .ekle(Op.invokeVirtual(mIdx(M_WVS_JS), [1, 2]))
+    .ekle(Op.invokeVirtual(mIdx(M_WVS_DOM), [1, 2]))
+    .ekle(Op.invokeVirtual(mIdx(M_WVS_DB), [1, 2]))
+    .ekle(Op.invokeVirtual(mIdx(M_WVS_GEO), [1, 2]))
+    .ekle(Op.invokeVirtual(mIdx(M_WVS_FILE), [1, 2]))
+    .ekle(Op.newInstance(1, tIdx(T_KOPRU)))
+    .ekle(Op.invokeDirect(mIdx(M_KOPRU_INIT), [1, 3]))
+    .ekle(Op.constString(2, sIdx(STR_KOPRU_ADI)))
+    .ekle(Op.invokeVirtual(mIdx(M_WV_ADD_JS), [0, 1, 2]))
+    .ekle(Op.newInstance(1, tIdx(T_VARLIK)))
+    .ekle(Op.invokeDirect(mIdx(M_VARLIK_INIT), [1, 3]))
+    .ekle(Op.invokeVirtual(mIdx(M_WV_SET_WVC), [0, 1]))
+    .ekle(Op.newInstance(1, tIdx(T_KONUM_WCC)))
+    .ekle(Op.invokeDirect(mIdx(M_KONUM_WCC_INIT), [1]))
+    .ekle(Op.invokeVirtual(mIdx(M_WV_SET_WCC), [0, 1]))
+    .ekle(Op.invokeVirtual(mIdx(M_ACT_SET_CV), [3, 0]))
+    .ekle(Op.constString(1, sIdx(STR_BASLANGIC_URL)))
+    .ekle(Op.invokeVirtual(mIdx(M_WV_LOAD), [0, 1]))
+    .etiket('izinBas')
+    .ekle(Op.sgetInt(0, fIdx(F_BUILD_SDK_INT)))
+    .ekle(Op.const32(1, 23))
+    .ifLt(0, 1, 'izinSon')
+    .ekle(Op.const4(2, 3))
+    .ekle(Op.newArray(0, 2, tIdx(T_STR_ARR)))
+    .ekle(Op.const4(1, 0))
+    .ekle(Op.constString(2, sIdx(STR_PERM_FINE_LOC)))
+    .ekle(Op.aputObject(2, 0, 1))
+    .ekle(Op.const4(1, 1))
+    .ekle(Op.constString(2, sIdx(STR_PERM_COARSE_LOC)))
+    .ekle(Op.aputObject(2, 0, 1))
+    .ekle(Op.const4(1, 2))
+    .ekle(Op.constString(2, sIdx(STR_PERM_CAMERA)))
+    .ekle(Op.aputObject(2, 0, 1))
+    .ekle(Op.const32(1, 1042))
+    .ekle(Op.invokeVirtual(mIdx(M_ACT_REQ_PERMS), [3, 0, 1]))
+    .etiket('izinSon')
+    .ekle(Op.returnVoid())
+    .etiket('izinHata')
+    .ekle(Op.moveException(0))
+    .ekle(Op.returnVoid());
+
+  const mainOnCreateDerlenen = mainOnCreateKb.derle();
+  const mainTryStart = mainOnCreateDerlenen.etiketler.get('izinBas');
+  const mainTryEnd = mainOnCreateDerlenen.etiketler.get('izinHata');
+  const mainOnCreateKod = kodHazirla(M_MAIN_ONCREATE, 3, 3, [mainOnCreateDerlenen.birimler], {
+    startAddr: mainTryStart,
+    insnCount: mainTryEnd - mainTryStart,
+    catchAddr: mainTryEnd
+  });
 
   // KuryeKopru.oturumAyarla(String kuryeId, String kuryeAdi, String rol)
   // locals = 3 (v0, v1, v2), ins = 4 (v3=this, v4=kuryeId, v5=kuryeAdi, v6=rol)
@@ -653,6 +749,43 @@ export function dexOlustur({
     Op.returnVoid()
   ]);
 
+  // KuryeKopru.konumIzniIste()
+  // locals = 4 (v0..v3), ins = 1 (v4=this), outs = 3
+  const kopruKonumIzinKb = new KodBirlestirici();
+  kopruKonumIzinKb
+    .etiket('konumIzinBas')
+    .ekle(Op.sgetInt(0, fIdx(F_BUILD_SDK_INT)))
+    .ekle(Op.const32(1, 23))
+    .ifLt(0, 1, 'konumIzinSon')
+    .ekle(Op.const4(2, 3))
+    .ekle(Op.newArray(0, 2, tIdx(T_STR_ARR)))
+    .ekle(Op.const4(1, 0))
+    .ekle(Op.constString(2, sIdx(STR_PERM_FINE_LOC)))
+    .ekle(Op.aputObject(2, 0, 1))
+    .ekle(Op.const4(1, 1))
+    .ekle(Op.constString(2, sIdx(STR_PERM_COARSE_LOC)))
+    .ekle(Op.aputObject(2, 0, 1))
+    .ekle(Op.const4(1, 2))
+    .ekle(Op.constString(2, sIdx(STR_PERM_CAMERA)))
+    .ekle(Op.aputObject(2, 0, 1))
+    .ekle(Op.igetObject(3, 4, fIdx(F_KOPRU_AKTIVITE)))
+    .ekle(Op.const32(1, 1042))
+    .ekle(Op.invokeVirtual(mIdx(M_ACT_REQ_PERMS), [3, 0, 1]))
+    .etiket('konumIzinSon')
+    .ekle(Op.returnVoid())
+    .etiket('konumIzinHata')
+    .ekle(Op.moveException(0))
+    .ekle(Op.returnVoid());
+
+  const kopruKonumIzinDerlenen = kopruKonumIzinKb.derle();
+  const kopruKonumTryStart = kopruKonumIzinDerlenen.etiketler.get('konumIzinBas');
+  const kopruKonumTryEnd = kopruKonumIzinDerlenen.etiketler.get('konumIzinHata');
+  const kopruKonumIzinKod = kodHazirla(M_KOPRU_KONUM_IZIN, 4, 3, [kopruKonumIzinDerlenen.birimler], {
+    startAddr: kopruKonumTryStart,
+    insnCount: kopruKonumTryEnd - kopruKonumTryStart,
+    catchAddr: kopruKonumTryEnd
+  });
+
   // KuryeKopru.apkGuncelleIndirVeKur(String indirmeUrl)
   const kopruGuncelleKod = kodHazirla(M_KOPRU_GUNCELLE, 3, 3, [
     Op.invokeStatic(mIdx(M_URI_PARSE), [4]),
@@ -698,11 +831,17 @@ export function dexOlustur({
     ],
     [M_KOPRU_OTURUM_AYARLA, kopruOturumAyarlaKod],
     [M_KOPRU_OTURUM_KAPAT, kopruOturumKapatKod],
+    [
+      M_KONUM_WCC_INIT,
+      kodHazirla(M_KONUM_WCC_INIT, 0, 1, [Op.invokeDirect(mIdx(M_WCC_INIT), [0]), Op.returnVoid()])
+    ],
+    [M_KONUM_WCC_GEO, konumWccGeoKod],
     [M_KOPRU_ZIL_AYARLA, kopruZilAyarlaKod],
     [M_KOPRU_ZIL_CAL, kopruZilCalKod],
     [M_KOPRU_ZIL_SUSTUR, kodHazirla(M_KOPRU_ZIL_SUSTUR, 0, 0, [Op.returnVoid()])],
     [M_KOPRU_PIL_VAR, kodHazirla(M_KOPRU_PIL_VAR, 1, 0, [Op.const4(0, 0), Op.returnReg(0)])],
     [M_KOPRU_PIL_ISTE, kopruPilIsteKod],
+    [M_KOPRU_KONUM_IZIN, kopruKonumIzinKod],
     [M_KOPRU_SURUM, kodHazirla(M_KOPRU_SURUM, 1, 0, [Op.constString(0, sIdx(STR_UYGULAMA_BILGI)), Op.returnObject(0)])],
     [M_KOPRU_GUNCELLE, kopruGuncelleKod],
 
@@ -742,6 +881,15 @@ export function dexOlustur({
       ekliMetotlar: []
     },
     {
+      tip: T_KONUM_WCC,
+      ustTip: T_WCC,
+      erisim: 0x0001,
+      alanlar: [],
+      dogrudanMetotlar: [M_KONUM_WCC_INIT],
+      sanalMetotlar: [M_KONUM_WCC_GEO],
+      ekliMetotlar: []
+    },
+    {
       tip: T_KOPRU,
       ustTip: T_OBJ,
       erisim: 0x0001,
@@ -755,6 +903,7 @@ export function dexOlustur({
         M_KOPRU_ZIL_SUSTUR,
         M_KOPRU_PIL_VAR,
         M_KOPRU_PIL_ISTE,
+        M_KOPRU_KONUM_IZIN,
         M_KOPRU_SURUM,
         M_KOPRU_GUNCELLE
       ],
@@ -766,6 +915,7 @@ export function dexOlustur({
         M_KOPRU_ZIL_SUSTUR,
         M_KOPRU_PIL_VAR,
         M_KOPRU_PIL_ISTE,
+        M_KOPRU_KONUM_IZIN,
         M_KOPRU_SURUM,
         M_KOPRU_GUNCELLE
       ]
