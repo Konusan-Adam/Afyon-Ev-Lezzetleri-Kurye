@@ -165,6 +165,8 @@ export interface Kullanici {
   p1_belge_gorsel_url?: string;
   faaliyet_belge_gorsel_url?: string;
   ehliyet_gorsel_url?: string;
+  belgeler_tamam_mi?: boolean;
+  belge_yukleme_tarihi?: string;
   guvenlik_sorusu?: string;
   onayli_mi?: boolean;
   onay_durumu?: 'beklemede' | 'onaylandi' | 'reddedildi' | 'askida' | string;

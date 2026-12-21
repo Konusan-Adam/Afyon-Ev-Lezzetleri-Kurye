@@ -4,12 +4,12 @@ import { KullaniciSaglayici, kullaniciHafizasiKullan } from './OrtakHavuz/Kullan
 import { KuryePaneli } from './VitrinOdasi/KuryePaneli/KuryePaneli';
 import { KuryeGirisEkrani } from './VitrinOdasi/KuryePaneli/KuryeGirisEkrani';
 import { HataSiniri } from './VitrinOdasi/Bilesenler/HataSiniri';
-import { kuryeHesabiAktifMi } from './MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
+import { kuryePaneleGirebilirMi } from './MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 const KuryeUygulamaIcerigi: React.FC = () => {
   const { aktifKullanici } = kullaniciHafizasiKullan();
 
-  if (!kuryeHesabiAktifMi(aktifKullanici)) {
+  if (!kuryePaneleGirebilirMi(aktifKullanici)) {
     return <KuryeGirisEkrani />;
   }
 

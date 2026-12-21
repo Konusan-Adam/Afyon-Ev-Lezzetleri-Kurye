@@ -19,6 +19,7 @@ import { KuryeSozlesmeOnayModali } from '../Bilesenler/KuryeTeslimat/KuryeSozles
 import { KuryeZilAyarModali } from '../Bilesenler/KuryeTeslimat/KuryeZilAyarModali';
 import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/KuryeAltMenu';
 import { KuryeAyarlarModali } from '../Bilesenler/KuryeTeslimat/KuryeAyarlarModali';
+import { KuryeBelgelerModali } from '../Bilesenler/KuryeTeslimat/KuryeBelgelerModali';
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
@@ -57,11 +58,13 @@ import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
 import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
 import {
   MARIADB_BAGLANTI_OLAYI,
+  mariaDbBelgeDinle,
   sonMariaDbBaglantiHatasiGetir
 } from '@/src/veritabani/MariaDbIstemcisi';
+import { kuryeBelgeDurumuHesapla } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeBelgeServisi';
 
 export const KuryePaneli: React.FC = () => {
-  const { aktifKullanici, cikisYap } = kullaniciHafizasiKullan();
+  const { aktifKullanici, aktifKullaniciGuncelle, cikisYap } = kullaniciHafizasiKullan();
   const temizKuryeTelefonBaslangic = String(aktifKullanici?.telefon || '').replace(/\D/g, '');
   const baslangicKuryeId =
     aktifKullanici?.id ||
@@ -99,6 +102,7 @@ export const KuryePaneli: React.FC = () => {
   const [sozlesmeModaliAcik, setSozlesmeModaliAcik] = useState(false);
   const [zilModaliAcik, setZilModaliAcik] = useState(false);
   const [ayarlarModaliAcik, setAyarlarModaliAcik] = useState(false);
+  const [belgelerModaliAcik, setBelgelerModaliAcik] = useState(false);
   const [durumDegisiyor, setDurumDegisiyor] = useState(false);
   const [bilgiMesaji, setBilgiMesaji] = useState('');
   const [sunucuHatasi, setSunucuHatasi] = useState<string>(() => sonMariaDbBaglantiHatasiGetir());
@@ -111,8 +115,12 @@ export const KuryePaneli: React.FC = () => {
     (temizKuryeTelefonRakam ? `tel_${temizKuryeTelefonRakam}` : '');
   const kuryeAdi = aktifKullanici?.ad_soyad || 'Kurye';
   const kuryeTelefon = aktifKullanici?.telefon || '';
-  const onayBekliyor =
-    aktifKullanici?.onayli_mi === false || aktifKullanici?.onay_durumu === 'beklemede';
+  const belgeDurumu = kuryeBelgeDurumuHesapla(aktifKullanici);
+  const isAlabilirMi = belgeDurumu.isAlabilirMi;
+  const onayBekliyor = !isAlabilirMi;
+  const kilitButonMetni = belgeDurumu.belgelerTamMi
+    ? 'Onay Bekleniyor • Belgelerimi Gör'
+    : `Belgelerini Yükle (${belgeDurumu.yuklenenSayisi}/${belgeDurumu.toplamGerekli}) — Bu İşi Kaçırma`;
   const androidIcinde = androidOrtamiMi();
   const [pilMuafiyetiVar, setPilMuafiyetiVar] = useState<boolean>(() =>
     androidIcinde ? androidPilMuafiyetiVarMi() : true
@@ -121,10 +129,13 @@ export const KuryePaneli: React.FC = () => {
   const {
     guncellemeVar,
     yeniSurumBilgisi,
+    yerelSurumBilgisi,
+    kontrolEdiliyor: guncellemeKontrolEdiliyor,
     indiriliyor: apkIndiriliyor,
     hataMesaji: apkHataMesaji,
     simdiGuncelle,
-    uyariyiKapat: guncellemeUyariKapat
+    uyariyiKapat: guncellemeUyariKapat,
+    yenidenKontrolEt: guncellemeYenidenKontrolEt
   } = useApkGuncelleme();
 
   // Android native arka plan dinleyici servisine kurye kimliğini, görev durumunu ve zil ayarını aktar
@@ -168,6 +179,44 @@ export const KuryePaneli: React.FC = () => {
       }
     };
   }, []);
+
+  // Onaysız kurye paneldeyken Patron onayladığında kilidi otomatik açmak için kullanıcı kaydını sessizce dinle
+  useEffect(() => {
+    if (!kuryeId || !onayBekliyor) return;
+    const durdur = mariaDbBelgeDinle<any>(
+      'kullanicilar',
+      kuryeId,
+      (veri) => {
+        if (!veri) return;
+        const guncelAlanlar = {
+          onayli_mi: veri.onayli_mi,
+          onay_durumu: veri.onay_durumu,
+          askida_mi: veri.askida_mi,
+          belgeler_tamam_mi: veri.belgeler_tamam_mi,
+          belge_yukleme_tarihi: veri.belge_yukleme_tarihi,
+          ehliyet_gorsel_url: veri.ehliyet_gorsel_url,
+          p1_belge_gorsel_url: veri.p1_belge_gorsel_url,
+          faaliyet_belge_gorsel_url: veri.faaliyet_belge_gorsel_url,
+          ehliyet_durumu: veri.ehliyet_durumu,
+          belge_beyani: veri.belge_beyani,
+          p1_belge_durumu: veri.p1_belge_durumu,
+          p1_belge_no: veri.p1_belge_no,
+          kurye_faaliyet_belge_durumu: veri.kurye_faaliyet_belge_durumu,
+          kurye_faaliyet_belge_no: veri.kurye_faaliyet_belge_no
+        };
+        const degisti =
+          veri.onayli_mi !== aktifKullanici?.onayli_mi ||
+          veri.onay_durumu !== aktifKullanici?.onay_durumu ||
+          veri.askida_mi !== aktifKullanici?.askida_mi ||
+          veri.belgeler_tamam_mi !== aktifKullanici?.belgeler_tamam_mi;
+        if (degisti) {
+          aktifKullaniciGuncelle(guncelAlanlar);
+        }
+      },
+      15000
+    );
+    return () => durdur();
+  }, [kuryeId, onayBekliyor, aktifKullanici?.onayli_mi, aktifKullanici?.onay_durumu, aktifKullanici?.askida_mi, aktifKullanici?.belgeler_tamam_mi, aktifKullaniciGuncelle]);
 
   const nobetTercihiKaydet = (durum: 'aktif' | 'molada' | 'kapali') => {
     if (!kuryeId) return;
@@ -319,7 +368,12 @@ export const KuryePaneli: React.FC = () => {
 
   const paketAlVeBildir = async (id: string, tahminiDakika: number = 15) => {
     if (onayBekliyor) {
-      mesajGoster('Hesabınız henüz Patron tarafından onaylanmadığı için paket alamazsınız.');
+      mesajGoster(
+        belgeDurumu.belgelerTamMi
+          ? 'Belgeleriniz inceleniyor. Patron onayı sonrası paket kabul edebilirsiniz.'
+          : 'Paket alabilmek için önce eksik belgelerinizi yükleyin.'
+      );
+      setBelgelerModaliAcik(true);
       return;
     }
     const sonuc = await paketiAl(id, tahminiDakika);
@@ -344,8 +398,11 @@ export const KuryePaneli: React.FC = () => {
 
   const subeKabulEtVeBildir = async (siparisId: string) => {
     if (onayBekliyor) {
-      const msg = 'Hesabınız henüz Patron tarafından onaylanmadığı için iş kabul edemezsiniz.';
+      const msg = belgeDurumu.belgelerTamMi
+        ? 'Belgeleriniz inceleniyor. Patron onayı sonrası iş kabul edebilirsiniz.'
+        : 'İş kabul edebilmek için önce eksik belgelerinizi yükleyin.';
       mesajGoster(msg);
+      setBelgelerModaliAcik(true);
       return { basarili: false, mesaj: msg };
     }
     const sonuc = await subeKabulEt(siparisId);
@@ -599,18 +656,29 @@ export const KuryePaneli: React.FC = () => {
         )}
 
         {onayBekliyor && (
-          <div className="p-4 rounded-2xl bg-amber-950/65 border border-amber-500/50 text-amber-200 text-xs flex items-start gap-3 shadow-md">
-            <Clock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-extrabold text-amber-300">
-                Başvurunuz Patron Onayı Bekliyor
-              </p>
-              <p className="text-[11px] leading-relaxed text-amber-100/85">
-                Onay süreci tamamlanana kadar yeni paket kabul edemezsiniz. Bu süreçte
-                &ldquo;Ayarlar → Onaylanan Sözleşmelerim&rdquo; bölümünden mühürlü belgelerinizi ve .tsr zaman
-                damgası dosyalarınızı inceleyip indirebilirsiniz.
-              </p>
+          <div className="p-4 rounded-2xl bg-amber-950/65 border border-amber-500/50 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
+            <div className="flex items-start gap-3">
+              <Clock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-extrabold text-amber-300">
+                  {belgeDurumu.belgelerTamMi
+                    ? 'Belgeleriniz Tamamlandı — Patron Onayı Bekleniyor'
+                    : `İş Almak İçin Belgelerinizi Yükleyin (${belgeDurumu.yuklenenSayisi}/${belgeDurumu.toplamGerekli})`}
+                </p>
+                <p className="text-[11px] leading-relaxed text-amber-100/85">
+                  {belgeDurumu.belgelerTamMi
+                    ? 'Onay verilene kadar açık işleri canlı olarak "Kaçan İş" şeklinde görürsünüz; başka bir kurye aldığında listeden düşer.'
+                    : `Eksik belgeler: ${belgeDurumu.eksikBelgeler.join(', ')}. Belgeleriniz onaylanana kadar aşağıdaki işler başka kuryeler alana kadar kaçan iş olarak görünür.`}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setBelgelerModaliAcik(true)}
+              className="shrink-0 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180A1F] font-black text-xs cursor-pointer transition-colors"
+            >
+              {belgeDurumu.belgelerTamMi ? 'Belgelerimi Görüntüle' : 'Belgelerimi Yükle'}
+            </button>
           </div>
         )}
 
@@ -677,6 +745,9 @@ export const KuryePaneli: React.FC = () => {
                       setQrTaramaAcik(true);
                     }}
                     onHaritaAc={(s) => setHaritaPaket(s)}
+                    kilitliMod={onayBekliyor}
+                    kilitButonMetni={kilitButonMetni}
+                    onBelgeYukleAc={() => setBelgelerModaliAcik(true)}
                   />
                 ))}
 
@@ -699,6 +770,9 @@ export const KuryePaneli: React.FC = () => {
                       setQrTaramaAcik(true);
                     }}
                     onHaritaAc={(pkt: any) => setHaritaPaket(pkt)}
+                    kilitliMod={onayBekliyor}
+                    kilitButonMetni={kilitButonMetni}
+                    onBelgeYukleAc={() => setBelgelerModaliAcik(true)}
                   />
                 ))}
               </>
@@ -778,7 +852,7 @@ export const KuryePaneli: React.FC = () => {
         teslimEdilenSayisi={tumTeslimEdilenler.length}
         ayarlarAcik={ayarlarModaliAcik}
         onAyarlarAc={() => setAyarlarModaliAcik(true)}
-        ayarlarUyarisi={androidIcinde && !pilMuafiyetiVar}
+        ayarlarUyarisi={(androidIcinde && !pilMuafiyetiVar) || onayBekliyor}
       />
 
       {/* Kurye QR & PIN Doğrulama Modalı (Mutfak ve Şube Siparişleri İçin) */}
@@ -843,6 +917,15 @@ export const KuryePaneli: React.FC = () => {
             .filter(Boolean)
             .join(' • ')}
           onKapat={() => setAyarlarModaliAcik(false)}
+          onBelgelerAc={() => setBelgelerModaliAcik(true)}
+          belgeUyarisi={onayBekliyor}
+          belgeDurumMetni={
+            belgeDurumu.onayliMi
+              ? 'Onaylı'
+              : belgeDurumu.belgelerTamMi
+              ? 'Onay Bekliyor'
+              : `Eksik (${belgeDurumu.yuklenenSayisi}/${belgeDurumu.toplamGerekli})`
+          }
           onZilSecAc={() => setZilModaliAcik(true)}
           onHizliOnayAc={() => setSozlesmeModaliAcik(true)}
           onSozlesmelereGit={() => setAktifSekme('sozlesmeler')}
@@ -850,7 +933,30 @@ export const KuryePaneli: React.FC = () => {
           androidIcinde={androidIcinde}
           pilMuafiyetiVar={pilMuafiyetiVar}
           onPilDurumuGuncelle={() => setPilMuafiyetiVar(androidPilMuafiyetiVarMi())}
+          uygulamaSurumu={yerelSurumBilgisi.surumAdi}
+          guncellemeKontrolEdiliyor={guncellemeKontrolEdiliyor}
+          onGuncellemeKontrolEt={async () => {
+            const sonuc = await guncellemeYenidenKontrolEt({ manuel: true });
+            if (sonuc.guncellemeVar && sonuc.surum) {
+              mesajGoster(`Yeni v${sonuc.surum.surumAdi} sürümü hazır! Üstteki kutudan güncelleyebilirsiniz.`);
+            } else {
+              mesajGoster(`Uygulamanız güncel (v${sonuc.yerelSurum}).`);
+            }
+          }}
           mesajGoster={mesajGoster}
+        />
+      )}
+
+      {/* Kurye Belgelerim & Evrak Yükleme Modalı */}
+      {belgelerModaliAcik && aktifKullanici && (
+        <KuryeBelgelerModali
+          kuryeId={kuryeId}
+          aktifKullanici={aktifKullanici}
+          onKapat={() => setBelgelerModaliAcik(false)}
+          onGuncellendi={(guncel, mesaj) => {
+            aktifKullaniciGuncelle(guncel);
+            mesajGoster(mesaj);
+          }}
         />
       )}
     </div>

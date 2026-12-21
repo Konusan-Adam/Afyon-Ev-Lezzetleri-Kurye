@@ -78,6 +78,25 @@ export async function subeSiparisiKabulEt(
   kuryeTelefon: string = ''
 ): Promise<{ basarili: boolean; mesaj: string }> {
   try {
+    const kuryeKaydi =
+      (await mariaDbBelgeGetir<any>('kullanicilar', kuryeId)) ||
+      (await mariaDbBelgeGetir<any>('kuryeler', kuryeId));
+
+    if (
+      kuryeKaydi &&
+      (kuryeKaydi.onayli_mi === false ||
+        kuryeKaydi.askida_mi === true ||
+        kuryeKaydi.onay_durumu === 'beklemede' ||
+        kuryeKaydi.onay_durumu === 'askida' ||
+        kuryeKaydi.onay_durumu === 'reddedildi')
+    ) {
+      return {
+        basarili: false,
+        mesaj:
+          'Belgelerinizi yükleyip Patron onayını almadan iş kabul edemezsiniz. Lütfen "Belgelerim" alanından eksik evraklarınızı tamamlayın.'
+      };
+    }
+
     const veri = await subeSiparisiBul(siparisId);
     if (!veri) {
       return { basarili: false, mesaj: 'Şube siparişi bulunamadı.' };

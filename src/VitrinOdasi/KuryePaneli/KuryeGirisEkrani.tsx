@@ -15,7 +15,6 @@ import {
   Phone,
   ShieldAlert,
   ShieldCheck,
-  Upload,
   User,
   UserPlus,
   X
@@ -24,9 +23,7 @@ import { kullaniciHafizasiKullan } from '@/src/OrtakHavuz/KullaniciHafizasi';
 import {
   AFYON_ILCELERI,
   KURYE_ARAC_TIPLERI,
-  KURYE_FAALIYET_BELGESI_DURUMLARI,
   KURYE_GUVENLIK_SORULARI,
-  P1_YETKI_BELGESI_DURUMLARI,
   kuryeGuvenlikSorusuGetir,
   kuryeSifreSifirla,
   turkPlakaGecerliMi
@@ -36,7 +33,6 @@ import {
   telefonGecerliMi,
   telefonMaskele
 } from '@/src/MalzemeCekmeceleri/Dogrulama/telefonDogrulayici';
-import { sunucuyaGorselYukle } from '@/src/MalzemeCekmeceleri/sunucuGorselYukleyici';
 import { hukukiSozlesmeleriGetir } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/hukukDeposu';
 import { useCanliSozlesmeler } from '@/src/MalzemeCekmeceleri/HukukVeSozlesmeler/useCanliSozlesmeler';
 import {
@@ -44,22 +40,21 @@ import {
   formGuvenlikKontrolEt,
   type GuvenlikIslemTipi
 } from '@/src/MalzemeCekmeceleri/GuvenlikZirhi/BotVeDenemeKorumasi';
+import { useApkGuncelleme } from '@/src/MalzemeCekmeceleri/AndroidKopru/useApkGuncelleme';
+import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 
 type GirisSekmesi = 'giris' | 'kayit' | 'sifre_sifirla';
 
-const EHLIYET_SECENEKLERI = [
-  'Var (A / A1 / A2 - Motosiklet Ehliyeti)',
-  'Var (B Sınıfı - Otomobil / 50cc)',
-  'Bisiklet / Yaya (Ehliyet Gerekmez)'
-] as const;
-
-const BELGE_BEYAN_SECENEKLERI = [
-  'Temiz Sabıka Kaydı & Geçerli Trafik Sigortası / Muayene Mevcut',
-  'Bisiklet / Yaya — Temiz Adli Sicil Beyanı Mevcut'
-] as const;
-
 export const KuryeGirisEkrani: React.FC = () => {
   const { kuryeOlarakGirisYap, kuryeOlarakKayitOl, yukleniyor } = kullaniciHafizasiKullan();
+  const {
+    guncellemeVar,
+    yeniSurumBilgisi,
+    indiriliyor: apkIndiriliyor,
+    hataMesaji: apkHataMesaji,
+    simdiGuncelle,
+    uyariyiKapat: guncellemeUyariKapat
+  } = useApkGuncelleme();
   const {
     sozlesmeler: dinamikSozlesmeler,
     sozlesmeHaritasi,
@@ -95,18 +90,6 @@ export const KuryeGirisEkrani: React.FC = () => {
   const [ilce, setIlce] = useState<string>(AFYON_ILCELERI[0]);
   const [aracTipi, setAracTipi] = useState<string>(KURYE_ARAC_TIPLERI[0]);
   const [plaka, setPlaka] = useState('');
-  const [ehliyetDurumu, setEhliyetDurumu] = useState<string>(EHLIYET_SECENEKLERI[0]);
-  const [belgeBeyani, setBelgeBeyani] = useState<string>(BELGE_BEYAN_SECENEKLERI[0]);
-  const [p1BelgeDurumu, setP1BelgeDurumu] = useState<string>(P1_YETKI_BELGESI_DURUMLARI[0]);
-  const [p1BelgeNo, setP1BelgeNo] = useState('');
-  const [faaliyetBelgeDurumu, setFaaliyetBelgeDurumu] = useState<string>(
-    KURYE_FAALIYET_BELGESI_DURUMLARI[0]
-  );
-  const [faaliyetBelgeNo, setFaaliyetBelgeNo] = useState('');
-  const [ehliyetGorselUrl, setEhliyetGorselUrl] = useState('');
-  const [p1BelgeGorselUrl, setP1BelgeGorselUrl] = useState('');
-  const [faaliyetBelgeGorselUrl, setFaaliyetBelgeGorselUrl] = useState('');
-  const [yuklenenBelgeAlani, setYuklenenBelgeAlani] = useState<string | null>(null);
 
   // Dinamik merkezi sunucu sözleşme okuma & onay durumları
   const [okunanSozlesmeler, setOkunanSozlesmeler] = useState<Record<string, boolean>>({});
@@ -126,31 +109,6 @@ export const KuryeGirisEkrani: React.FC = () => {
   const kayitTelDurumu = telefonCanliDurumunuGetir(kayitTelefon);
   const sifirlaTelDurumu = telefonCanliDurumunuGetir(sifirlaTelefon);
   const plakaGecerli = !aracPlakaGerekli || turkPlakaGecerliMi(plaka);
-
-  const belgeGorselYukle = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    hedef: 'ehliyet' | 'p1' | 'faaliyet'
-  ) => {
-    const dosya = e.target.files?.[0];
-    e.target.value = '';
-    if (!dosya) return;
-    setHataMesaji('');
-    setYuklenenBelgeAlani(hedef);
-    try {
-      const sonuc = await sunucuyaGorselYukle(dosya, 'belgeler');
-      if (!sonuc.basarili || !sonuc.url) {
-        setHataMesaji(sonuc.hata || 'Belge görseli yüklenemedi.');
-        return;
-      }
-      if (hedef === 'ehliyet') setEhliyetGorselUrl(sonuc.url);
-      if (hedef === 'p1') setP1BelgeGorselUrl(sonuc.url);
-      if (hedef === 'faaliyet') setFaaliyetBelgeGorselUrl(sonuc.url);
-    } catch {
-      setHataMesaji('Belge görseli yüklenirken beklenmeyen bir hata oluştu.');
-    } finally {
-      setYuklenenBelgeAlani(null);
-    }
-  };
 
   const sekmeIcinGenelKilitKontrolEt = (sekme: GirisSekmesi) => {
     const islemMap: Record<GirisSekmesi, { islem: GuvenlikIslemTipi; anahtar: string }> = {
@@ -296,15 +254,6 @@ export const KuryeGirisEkrani: React.FC = () => {
       ilce,
       arac_tipi: aracTipi,
       plaka: aracPlakaGerekli ? plaka : '',
-      ehliyet_durumu: ehliyetDurumu,
-      belge_beyani: belgeBeyani,
-      p1_belge_durumu: p1BelgeDurumu,
-      p1_belge_no: p1BelgeNo,
-      kurye_faaliyet_belge_durumu: faaliyetBelgeDurumu,
-      kurye_faaliyet_belge_no: faaliyetBelgeNo,
-      ehliyet_gorsel_url: ehliyetGorselUrl,
-      p1_belge_gorsel_url: p1BelgeGorselUrl,
-      faaliyet_belge_gorsel_url: faaliyetBelgeGorselUrl,
       onaylanan_sozlesmeler: onaylananListe
     });
 
@@ -324,11 +273,6 @@ export const KuryeGirisEkrani: React.FC = () => {
     setKayitSifre('');
     setKayitSifreTekrar('');
     setGuvenlikCevabi('');
-    setP1BelgeNo('');
-    setFaaliyetBelgeNo('');
-    setEhliyetGorselUrl('');
-    setP1BelgeGorselUrl('');
-    setFaaliyetBelgeGorselUrl('');
     setOkunanSozlesmeler({});
     setOnaylananSozlesmeler({});
   };
@@ -444,7 +388,18 @@ export const KuryeGirisEkrani: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh bg-[#0C020E] text-gray-100 font-sans flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-dvh bg-[#0C020E] text-gray-100 font-sans flex flex-col items-center justify-center p-4 sm:p-6 gap-4">
+      {guncellemeVar && yeniSurumBilgisi && (
+        <div className="w-full max-w-lg">
+          <ApkGuncellemeUyarisi
+            surumBilgisi={yeniSurumBilgisi}
+            indiriliyor={apkIndiriliyor}
+            hataMesaji={apkHataMesaji}
+            onSimdiGuncelle={simdiGuncelle}
+            onKapat={guncellemeUyariKapat}
+          />
+        </div>
+      )}
       <div className="w-full max-w-lg bg-[#180A1F] border border-[#4B1D55] rounded-3xl shadow-2xl shadow-black/80 overflow-hidden">
         {/* Üst Kurumsal Başlık */}
         <div className="bg-gradient-to-r from-[#2D0E36] via-[#41154E] to-[#240B2C] border-b border-[#4B1D55] px-5 py-6 flex flex-col items-center justify-center text-center gap-3">
@@ -636,7 +591,7 @@ export const KuryeGirisEkrani: React.FC = () => {
                   {kayitOnayBekliyorBilgi.mesaj}
                 </p>
                 <p className="text-[11px] text-purple-200/80 leading-relaxed pt-1">
-                  Güvenlik gereği hesabınız onaylanana kadar operasyon ekranlarına ve canlı siparişlere erişim kapalı tutulur. Onay sonrası giriş yapabilirsiniz.
+                  Panele giriş yapıp belgelerinizi yükleyebilirsiniz. Belgeleriniz onaylanana kadar açık işleri canlı olarak görebilirsiniz ancak iş kabul edemezsiniz.
                 </p>
               </div>
               <button
@@ -810,131 +765,8 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Ehliyet Durumu</label>
-                  <select
-                    value={ehliyetDurumu}
-                    onChange={(e) => setEhliyetDurumu(e.target.value)}
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
-                  >
-                    {EHLIYET_SECENEKLERI.map((eSec) => (
-                      <option key={eSec} value={eSec}>
-                        {eSec}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Sabıka / Belge Beyanı</label>
-                  <select
-                    value={belgeBeyani}
-                    onChange={(e) => setBelgeBeyani(e.target.value)}
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
-                  >
-                    {BELGE_BEYAN_SECENEKLERI.map((bSec) => (
-                      <option key={bSec} value={bSec}>
-                        {bSec}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">P1* Yetki Belgesi Durumu</label>
-                  <select
-                    value={p1BelgeDurumu}
-                    onChange={(e) => setP1BelgeDurumu(e.target.value)}
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
-                  >
-                    {P1_YETKI_BELGESI_DURUMLARI.map((sec) => (
-                      <option key={sec} value={sec}>
-                        {sec}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">P1 Belge No (Varsa)</label>
-                  <input
-                    type="text"
-                    value={p1BelgeNo}
-                    onChange={(e) => setP1BelgeNo(e.target.value.toUpperCase())}
-                    placeholder="Örn: UAB.P1.03.12345"
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase placeholder-purple-300/40 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Kurye Faaliyet Belgesi</label>
-                  <select
-                    value={faaliyetBelgeDurumu}
-                    onChange={(e) => setFaaliyetBelgeDurumu(e.target.value)}
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white focus:outline-none cursor-pointer"
-                  >
-                    {KURYE_FAALIYET_BELGESI_DURUMLARI.map((sec) => (
-                      <option key={sec} value={sec}>
-                        {sec}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Faaliyet Belge No (Varsa)</label>
-                  <input
-                    type="text"
-                    value={faaliyetBelgeNo}
-                    onChange={(e) => setFaaliyetBelgeNo(e.target.value.toUpperCase())}
-                    placeholder="Belge numarası (isteğe bağlı)"
-                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase placeholder-purple-300/40 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* İsteğe Bağlı Belge Fotoğrafı Yükleme */}
-              <div className="p-3 rounded-2xl bg-[#110415] border border-[#4B1D55] space-y-2">
-                <span className="block text-[11px] font-bold text-purple-200">
-                  Belge Görselleri (İsteğe Bağlı — Hızlı Onay İçin)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    { id: 'ehliyet' as const, etiket: 'Ehliyet', url: ehliyetGorselUrl },
-                    { id: 'p1' as const, etiket: 'P1* Belgesi', url: p1BelgeGorselUrl },
-                    { id: 'faaliyet' as const, etiket: 'Faaliyet Belgesi', url: faaliyetBelgeGorselUrl }
-                  ].map((belge) => (
-                    <label
-                      key={belge.id}
-                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-bold cursor-pointer transition-colors ${
-                        belge.url
-                          ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300'
-                          : 'bg-[#1A0821] hover:bg-[#240B2C] border-[#4B1D55] text-purple-200'
-                      }`}
-                    >
-                      <Upload className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        {yuklenenBelgeAlani === belge.id
-                          ? 'Yükleniyor...'
-                          : belge.url
-                          ? `${belge.etiket} Yüklendi`
-                          : `${belge.etiket} Ekle`}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={yuklenenBelgeAlani !== null}
-                        onChange={(e) => belgeGorselYukle(e, belge.id)}
-                        className="sr-only"
-                      />
-                    </label>
-                  ))}
-                </div>
+              <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-500/35 text-[11px] text-amber-100/90 leading-relaxed">
+                Kayıt sırasında belge istenmez. Kayıt sonrası panele girip belgelerinizi yükleyebilirsiniz; onaylanana kadar açık işleri canlı görürsünüz ancak iş kabul edemezsiniz.
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -27,6 +27,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -517,6 +518,11 @@ public class MainActivity extends Activity {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                         && !aktivite.getPackageManager().canRequestPackageInstalls()) {
+                        aktivite.runOnUiThread(() -> Toast.makeText(
+                            aktivite,
+                            "Güncelleme kurmak için Afyon Kurye uygulamasına izin verin.",
+                            Toast.LENGTH_LONG
+                        ).show());
                         Intent izinIntent = new Intent(
                             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:" + aktivite.getPackageName())
@@ -545,11 +551,11 @@ public class MainActivity extends Activity {
                             baglanti.disconnect();
                             baglanti = null;
                             if (konum == null || konum.trim().isEmpty()) {
-                                return;
+                                break;
                             }
                             URL sonrakiUrl = new URL(aktifUrl, konum.trim());
                             if (!"https".equalsIgnoreCase(sonrakiUrl.getProtocol())) {
-                                return;
+                                break;
                             }
                             aktifUrl = sonrakiUrl;
                             continue;
@@ -558,6 +564,9 @@ public class MainActivity extends Activity {
                     }
 
                     if (baglanti == null || baglanti.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                        Intent tarayiciIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(indirmeUrl));
+                        tarayiciIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        aktivite.startActivity(tarayiciIntent);
                         return;
                     }
 
@@ -577,7 +586,13 @@ public class MainActivity extends Activity {
                     kurulumIntent.setDataAndType(icerikUri, "application/vnd.android.package-archive");
                     kurulumIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                     aktivite.startActivity(kurulumIntent);
-                } catch (Exception ignored) {
+                } catch (Exception hata) {
+                    try {
+                        Intent tarayiciIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(indirmeUrl));
+                        tarayiciIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        aktivite.startActivity(tarayiciIntent);
+                    } catch (Exception ignored) {
+                    }
                 } finally {
                     if (baglanti != null) {
                         baglanti.disconnect();

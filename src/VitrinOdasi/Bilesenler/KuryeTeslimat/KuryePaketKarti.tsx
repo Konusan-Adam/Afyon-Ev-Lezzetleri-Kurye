@@ -20,6 +20,9 @@ export interface KuryePaketKartiProps {
   onPaketiIptalEt?: (id: string, gerekce: string, detayNot?: string) => Promise<any>;
   onQrAc: (kod: string) => void;
   onHaritaAc: (pkt: any) => void;
+  kilitliMod?: boolean;
+  kilitButonMetni?: string;
+  onBelgeYukleAc?: () => void;
 }
 
 const KURYE_IPTAL_GEREKCELERI = [
@@ -37,7 +40,10 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   onTeslimEt,
   onPaketiIptalEt,
   onQrAc,
-  onHaritaAc
+  onHaritaAc,
+  kilitliMod = false,
+  kilitButonMetni = 'Belgelerini Yükle — Bu İşi Kaçırma',
+  onBelgeYukleAc
 }) => {
   const [pinGirdisi, setPinGirdisi] = useState('');
   const [tahminiDakika, setTahminiDakika] = useState<number>(15);
@@ -130,23 +136,35 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
     }
   };
 
+  const kacanIsGorunumu = kilitliMod && !benimUzerimde;
+
   return (
-    <div className="bg-[#1D0A20] border border-[#3E1646] hover:border-purple-700/80 rounded-2xl p-4 sm:p-5 transition-all shadow-md font-sans">
+    <div
+      className={`bg-[#1D0A20] border rounded-2xl p-4 sm:p-5 transition-all shadow-md font-sans ${
+        kacanIsGorunumu
+          ? 'border-amber-500/55 hover:border-amber-400/75 shadow-amber-950/30'
+          : 'border-[#3E1646] hover:border-purple-700/80'
+      }`}
+    >
       {/* Kart Üst Başlık */}
       <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-purple-900/70">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-amber-400 font-mono font-bold text-sm">#{siparisKodu}</span>
           <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-semibold border ${
             benimUzerimde
               ? mutfaktanAlindi
                 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                 : 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+              : kacanIsGorunumu
+              ? 'bg-rose-500/20 text-amber-200 border-amber-500/45'
               : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
           }`}>
             {benimUzerimde
               ? mutfaktanAlindi
                 ? '🛵 Müşteriye Teslimatta'
                 : '👨‍🍳 Mutfaktan Alınmayı Bekliyor'
+              : kacanIsGorunumu
+              ? 'Kaçan İş • Belge Gerekli'
               : '📢 Sevk Masasında Hazır'}
           </span>
         </div>
@@ -191,30 +209,40 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
       {/* Aksiyon Butonları */}
       <div className="pt-2 border-t border-purple-900/70 flex flex-wrap gap-2 items-center justify-between">
         {!benimUzerimde ? (
-          <div className="w-full space-y-2">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-purple-200/80">
-              <span>Mutfağa tahmini varış süresi:</span>
-              <select
-                value={tahminiDakika}
-                onChange={(e) => setTahminiDakika(Number(e.target.value))}
-                className="bg-[#120614] border border-purple-900 rounded-lg px-2.5 py-1 text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer"
-              >
-                <option value={10}>10 dk</option>
-                <option value={15}>15 dk</option>
-                <option value={20}>20 dk</option>
-                <option value={30}>30 dk</option>
-              </select>
-            </div>
+          kacanIsGorunumu ? (
             <button
               type="button"
-              disabled={islemde}
-              onClick={handlePaketAl}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#18071C] font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={() => onBelgeYukleAc?.()}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/60 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all"
             >
-              <Bike className="w-4 h-4" />
-              <span>{islemde ? 'Paket Alınıyor...' : 'Paketi Üzerime Al 🛵'}</span>
+              <span>{kilitButonMetni}</span>
             </button>
-          </div>
+          ) : (
+            <div className="w-full space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-purple-200/80">
+                <span>Mutfağa tahmini varış süresi:</span>
+                <select
+                  value={tahminiDakika}
+                  onChange={(e) => setTahminiDakika(Number(e.target.value))}
+                  className="bg-[#120614] border border-purple-900 rounded-lg px-2.5 py-1 text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer"
+                >
+                  <option value={10}>10 dk</option>
+                  <option value={15}>15 dk</option>
+                  <option value={20}>20 dk</option>
+                  <option value={30}>30 dk</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={islemde}
+                onClick={handlePaketAl}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#18071C] font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Bike className="w-4 h-4" />
+                <span>{islemde ? 'Paket Alınıyor...' : 'Paketi Üzerime Al 🛵'}</span>
+              </button>
+            </div>
+          )
         ) : !mutfaktanAlindi ? (
           <div className="w-full space-y-2">
             <button

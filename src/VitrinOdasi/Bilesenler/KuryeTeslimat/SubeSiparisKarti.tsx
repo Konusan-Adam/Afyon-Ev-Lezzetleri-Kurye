@@ -26,6 +26,9 @@ export interface SubeSiparisKartiProps {
   ) => Promise<{ basarili: boolean; mesaj: string }>;
   onQrAc?: (siparisId: string, siparisKodu: string) => void;
   onHaritaAc: (siparis: SubeSiparisi) => void;
+  kilitliMod?: boolean;
+  kilitButonMetni?: string;
+  onBelgeYukleAc?: () => void;
 }
 
 export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
@@ -35,7 +38,10 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
   onTeslimAl,
   onTeslimEt,
   onQrAc,
-  onHaritaAc
+  onHaritaAc,
+  kilitliMod = false,
+  kilitButonMetni = 'Belgelerini Yükle — Bu İşi Kaçırma',
+  onBelgeYukleAc
 }) => {
   const [pinGirdisi, setPinGirdisi] = useState('');
   const [musteriPinGirdisi, setMusteriPinGirdisi] = useState('');
@@ -106,8 +112,16 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
     }
   };
 
+  const kacanIsGorunumu = kilitliMod && !benimUzerimde;
+
   return (
-    <div className="bg-[#1D0A20] border border-emerald-500/35 hover:border-emerald-400/60 rounded-2xl p-4 sm:p-5 transition-all shadow-md font-sans">
+    <div
+      className={`bg-[#1D0A20] border rounded-2xl p-4 sm:p-5 transition-all shadow-md font-sans ${
+        kacanIsGorunumu
+          ? 'border-amber-500/55 hover:border-amber-400/75 shadow-amber-950/30'
+          : 'border-emerald-500/35 hover:border-emerald-400/60'
+      }`}
+    >
       {/* Üst Başlık */}
       <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-purple-900/70">
         <div className="flex items-center gap-2 flex-wrap">
@@ -121,6 +135,8 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
                 ? yoldaMi
                   ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                   : 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                : kacanIsGorunumu
+                ? 'bg-rose-500/20 text-amber-200 border-amber-500/45'
                 : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
             }`}
           >
@@ -128,6 +144,8 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
               ? yoldaMi
                 ? '🛵 Müşteriye Teslimatta'
                 : '🏪 Kurye Geliyor (Şubeden Alınacak)'
+              : kacanIsGorunumu
+              ? 'Kaçan İş • Belge Gerekli'
               : '📢 Şube Havuzunda Teslime Hazır'}
           </span>
         </div>
@@ -190,15 +208,25 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
       {/* Aksiyon Alanı */}
       <div className="pt-2 border-t border-purple-900/70 space-y-2">
         {!benimUzerimde ? (
-          <button
-            type="button"
-            disabled={islemde}
-            onClick={handleKabulEt}
-            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#18071C] font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
-          >
-            <Bike className="w-4 h-4" />
-            <span>{islemde ? 'Kabul Ediliyor...' : 'İşi Kabul Et (Şubeye Git) 🛵'}</span>
-          </button>
+          kacanIsGorunumu ? (
+            <button
+              type="button"
+              onClick={() => onBelgeYukleAc?.()}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/60 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all"
+            >
+              <span>{kilitButonMetni}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={islemde}
+              onClick={handleKabulEt}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 text-[#18071C] font-black text-xs shadow-md shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+            >
+              <Bike className="w-4 h-4" />
+              <span>{islemde ? 'Kabul Ediliyor...' : 'İşi Kabul Et (Şubeye Git) 🛵'}</span>
+            </button>
+          )
         ) : !yoldaMi ? (
           <form onSubmit={handleTeslimAl} className="space-y-2">
             <div className="relative">

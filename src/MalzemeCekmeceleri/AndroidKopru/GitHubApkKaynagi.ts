@@ -1,4 +1,8 @@
-import { guncellemeGerekliMi, guvenliHttpsAdresiMi } from './SurumKarsilastirici';
+import {
+  guncellemeGerekliMi,
+  guvenliHttpsAdresiMi,
+  surumDahaYeniMi
+} from './SurumKarsilastirici';
 import type { ApkKaynakAyarlari } from './ApkKaynakAyarServisi';
 
 export interface ApkMetaBilgisi {
@@ -42,6 +46,17 @@ function surumBilgisiOlustur(
   };
 }
 
+function adayDahaYeniMi(aday: YeniApkSurumBilgisi, mevcut: YeniApkSurumBilgisi): boolean {
+  if (aday.surumAdi && mevcut.surumAdi) {
+    if (surumDahaYeniMi(aday.surumAdi, mevcut.surumAdi)) return true;
+    if (surumDahaYeniMi(mevcut.surumAdi, aday.surumAdi)) return false;
+  }
+  if (aday.surumKodu > 0 && mevcut.surumKodu > 0 && aday.surumKodu !== mevcut.surumKodu) {
+    return aday.surumKodu > mevcut.surumKodu;
+  }
+  return aday.derlemeZamani > mevcut.derlemeZamani;
+}
+
 async function githubReleaseKontrolEt(
   repo: string,
   yerel: YerelSurumBaglami
@@ -62,8 +77,9 @@ async function githubReleaseKontrolEt(
 
     let uzakZaman = release.published_at ? Date.parse(release.published_at) : 0;
     let uzakKod = 0;
-    let uzakSurum = String(release.tag_name || '').replace(/^v/i, '');
+    let uzakSurum = String(release.tag_name || '').replace(/^v/i, '').trim();
 
+    // GitHub API varlık yanıtı veya browser_download_url WebView CORS engeline takılabilir; sessiz dene
     if (metaVarligi?.browser_download_url && guvenliHttpsAdresiMi(metaVarligi.browser_download_url)) {
       try {
         const metaYanit = await fetch(metaVarligi.browser_download_url, { cache: 'no-store' });
@@ -71,10 +87,10 @@ async function githubReleaseKontrolEt(
           const meta: ApkMetaBilgisi = await metaYanit.json();
           uzakZaman = Number(meta.builtTimestamp || uzakZaman);
           uzakKod = Number(meta.versionCode || 0);
-          uzakSurum = String(meta.version || uzakSurum);
+          uzakSurum = String(meta.version || uzakSurum).trim();
         }
       } catch {
-        // apk-meta.json yoksa tag_name üzerinden devam et
+        // CORS veya ağ hatasında release tag_name üzerinden sürüm karşılaştırması yapılır
       }
     }
 
@@ -95,7 +111,7 @@ async function githubReleaseKontrolEt(
       );
     }
   } catch {
-    // GitHub API erişilemezse dal kontrolüne geç
+    // GitHub API erişilemezse diğer kaynaklara devam et
   }
   return null;
 }
@@ -105,7 +121,7 @@ async function githubDalKontrolEt(
   yerel: YerelSurumBaglami
 ): Promise<YeniApkSurumBilgisi | null> {
   const dallar = ['main', 'master'];
-  const kokYollar = ['android/cikti', ''];
+  const kokYollar = ['public', 'android/cikti', ''];
 
   for (const dal of dallar) {
     for (const altYol of kokYollar) {
@@ -119,7 +135,7 @@ async function githubDalKontrolEt(
         const indirmeAdresi = `https://raw.githubusercontent.com/${repo}/${dal}/${yolOneki}${apkAdi}`;
 
         const uzakKod = Number(meta.versionCode || 0);
-        const uzakSurum = String(meta.version || '');
+        const uzakSurum = String(meta.version || '').trim();
         const uzakZaman = Number(meta.builtTimestamp || 0);
 
         if (
@@ -134,7 +150,6 @@ async function githubDalKontrolEt(
             'GitHub deposundaki güncel Afyon Kurye APK paketi hazır.'
           );
         }
-        return null;
       } catch {
         // Sıradaki yolu dene
       }
@@ -145,7 +160,8 @@ async function githubDalKontrolEt(
 
 async function canliSunucuKontrolEt(
   sunucuAdresi: string,
-  yerel: YerelSurumBaglami
+  yerel: YerelSurumBaglami,
+  dogrudanApkAdresi: string = ''
 ): Promise<YeniApkSurumBilgisi | null> {
   if (!guvenliHttpsAdresiMi(sunucuAdresi)) return null;
   const temizKok = sunucuAdresi.replace(/\/+$/, '');
@@ -154,17 +170,20 @@ async function canliSunucuKontrolEt(
     if (!metaYanit.ok) return null;
     const meta: ApkMetaBilgisi = await metaYanit.json();
     const uzakKod = Number(meta.versionCode || 0);
-    const uzakSurum = String(meta.version || '');
+    const uzakSurum = String(meta.version || '').trim();
     const uzakZaman = Number(meta.builtTimestamp || 0);
 
     if (guncellemeGerekliMi({ ...yerel, uzakKod, uzakSurum, uzakZaman })) {
       const apkAdi = meta.apkFileName || 'afyon-kurye.apk';
+      const indirmeAdresi = guvenliHttpsAdresiMi(dogrudanApkAdresi)
+        ? dogrudanApkAdresi
+        : `${temizKok}/${apkAdi}`;
       return surumBilgisiOlustur(
         uzakSurum,
         uzakKod || yerel.yerelKod + 1,
         uzakZaman,
-        `${temizKok}/${apkAdi}`,
-        'Arka plan uyandırma ve güncel özellikler içeren yeni APK hazır.'
+        indirmeAdresi,
+        'Güncel Afyon Kurye APK paketi indirilmeye hazır.'
       );
     }
   } catch {
@@ -177,17 +196,28 @@ export async function uzakApkSurumuAra(
   ayarlar: ApkKaynakAyarlari,
   yerel: YerelSurumBaglami
 ): Promise<YeniApkSurumBilgisi | null> {
-  if (ayarlar.githubDeposu) {
-    const releaseSonuc = await githubReleaseKontrolEt(ayarlar.githubDeposu, yerel);
-    if (releaseSonuc) return releaseSonuc;
+  const kontroller: Promise<YeniApkSurumBilgisi | null>[] = [];
 
-    const dalSonuc = await githubDalKontrolEt(ayarlar.githubDeposu, yerel);
-    if (dalSonuc) return dalSonuc;
+  if (ayarlar.githubDeposu) {
+    kontroller.push(githubReleaseKontrolEt(ayarlar.githubDeposu, yerel));
+    kontroller.push(githubDalKontrolEt(ayarlar.githubDeposu, yerel));
   }
 
   if (ayarlar.canliSunucuAdresi) {
-    return canliSunucuKontrolEt(ayarlar.canliSunucuAdresi, yerel);
+    kontroller.push(
+      canliSunucuKontrolEt(ayarlar.canliSunucuAdresi, yerel, ayarlar.dogrudanApkAdresi)
+    );
   }
 
-  return null;
+  const sonuclar = await Promise.all(kontroller);
+  let enIyi: YeniApkSurumBilgisi | null = null;
+
+  for (const aday of sonuclar) {
+    if (!aday) continue;
+    if (!enIyi || adayDahaYeniMi(aday, enIyi)) {
+      enIyi = aday;
+    }
+  }
+
+  return enIyi;
 }

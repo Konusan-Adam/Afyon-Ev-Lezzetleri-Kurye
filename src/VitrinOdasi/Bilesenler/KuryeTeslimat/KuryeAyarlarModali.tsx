@@ -9,7 +9,8 @@ import {
   X,
   Volume2,
   ChevronRight,
-  Bike
+  Bike,
+  Download
 } from 'lucide-react';
 import { TezgahBildirimCubugu } from '../TezgahBildirimCubugu';
 import { kuryeZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
@@ -19,6 +20,9 @@ interface KuryeAyarlarModaliProps {
   kuryeAdi?: string;
   kuryeDetay?: string;
   onKapat: () => void;
+  onBelgelerAc: () => void;
+  belgeUyarisi?: boolean;
+  belgeDurumMetni?: string;
   onZilSecAc: () => void;
   onHizliOnayAc: () => void;
   onSozlesmelereGit: () => void;
@@ -26,6 +30,9 @@ interface KuryeAyarlarModaliProps {
   androidIcinde: boolean;
   pilMuafiyetiVar: boolean;
   onPilDurumuGuncelle: () => void;
+  uygulamaSurumu?: string;
+  guncellemeKontrolEdiliyor?: boolean;
+  onGuncellemeKontrolEt?: () => void;
   mesajGoster: (mesaj: string) => void;
 }
 
@@ -33,6 +40,9 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
   kuryeAdi,
   kuryeDetay,
   onKapat,
+  onBelgelerAc,
+  belgeUyarisi = false,
+  belgeDurumMetni = 'Tamamlandı',
   onZilSecAc,
   onHizliOnayAc,
   onSozlesmelereGit,
@@ -40,6 +50,9 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
   androidIcinde,
   pilMuafiyetiVar,
   onPilDurumuGuncelle,
+  uygulamaSurumu = '1.0.31',
+  guncellemeKontrolEdiliyor = false,
+  onGuncellemeKontrolEt,
   mesajGoster
 }) => {
   useEffect(() => {
@@ -151,6 +164,37 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
             </div>
           </button>
 
+          {/* Belgelerim & Evrak Yükleme */}
+          <button
+            type="button"
+            onClick={() => {
+              onKapat();
+              onBelgelerAc();
+            }}
+            className={`w-full flex items-center justify-between gap-2 p-3.5 rounded-2xl border text-xs font-bold cursor-pointer transition-all ${
+              belgeUyarisi
+                ? 'bg-amber-950/45 hover:bg-amber-900/55 border-amber-500/55 text-amber-200'
+                : 'bg-[#200B27] hover:bg-[#2C0F35] border-[#3E1646] text-emerald-300'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FileCheck2
+                className={`w-4 h-4 shrink-0 ${
+                  belgeUyarisi ? 'text-amber-400' : 'text-emerald-400'
+                }`}
+              />
+              <span className="truncate">Belgelerim &amp; Evraklar</span>
+            </div>
+            <div
+              className={`flex items-center gap-1 text-[10px] shrink-0 ${
+                belgeUyarisi ? 'text-amber-300' : 'text-emerald-400'
+              }`}
+            >
+              <span>{belgeDurumMetni}</span>
+              <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+            </div>
+          </button>
+
           {/* Onaylanan Sözleşmelerim */}
           <button
             type="button"
@@ -205,6 +249,30 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
               </div>
               <div className="flex items-center gap-1 text-[10px] text-amber-300 shrink-0">
                 <span>Gerekli</span>
+                <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+              </div>
+            </button>
+          )}
+
+          {/* Uygulama Güncellemesini Kontrol Et */}
+          {onGuncellemeKontrolEt && (
+            <button
+              type="button"
+              disabled={guncellemeKontrolEdiliyor}
+              onClick={() => {
+                onKapat();
+                onGuncellemeKontrolEt();
+              }}
+              className="w-full flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-[#200B27] hover:bg-[#2C0F35] border border-[#3E1646] text-sky-300 text-xs font-bold cursor-pointer transition-all disabled:opacity-60"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Download className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="truncate">
+                  {guncellemeKontrolEdiliyor ? 'Güncelleme Denetleniyor...' : 'Güncellemeyi Kontrol Et'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 text-[10px] text-purple-300 shrink-0">
+                <span>v{uygulamaSurumu}</span>
                 <ChevronRight className="w-3.5 h-3.5 opacity-70" />
               </div>
             </button>

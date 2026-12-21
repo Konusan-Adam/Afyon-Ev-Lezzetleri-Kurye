@@ -101,7 +101,7 @@ export interface KuryeKimlikSonucu {
 
 /**
  * Yalnızca rolü `'kurye'` olan, Süper Admin tarafından onaylanmış (`onayli_mi === true`)
- * ve askıda/beklemede/reddedilmiş olmayan hesapların aktif panele erişmesine izin verir.
+ * ve askıda/beklemede/reddedilmiş olmayan hesapların iş/paket kabul etmesine izin verir.
  */
 export function kuryeHesabiAktifMi(
   kullanici: Partial<Kullanici> | null | undefined
@@ -112,6 +112,24 @@ export function kuryeHesabiAktifMi(
   if (kullanici.onayli_mi !== true) return false;
   const durum = String(kullanici.onay_durumu || '').trim().toLowerCase();
   if (durum === 'beklemede' || durum === 'askida' || durum === 'reddedildi') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Askıda veya reddedilmiş olmayan kurye hesaplarının (`beklemede` dahil)
+ * panele girip belgelerini yüklemesine ve açık işleri "Kaçan İş" olarak görmesine izin verir.
+ * İş kabul etme yetkisi vermez (bunun için `kuryeHesabiAktifMi` kullanılır).
+ */
+export function kuryePaneleGirebilirMi(
+  kullanici: Partial<Kullanici> | null | undefined
+): boolean {
+  if (!kullanici) return false;
+  if (kullanici.rol !== 'kurye') return false;
+  if (kullanici.askida_mi === true) return false;
+  const durum = String(kullanici.onay_durumu || '').trim().toLowerCase();
+  if (durum === 'askida' || durum === 'reddedildi') {
     return false;
   }
   return true;
@@ -181,7 +199,7 @@ function yerelKuryeleriOku(): any[] {
   }
 }
 
-function yerelKuryeKaydet(kayit: any): void {
+export function yerelKuryeKaydet(kayit: any): void {
   if (typeof localStorage === 'undefined') return;
   try {
     const mevcut = yerelKuryeleriOku().filter(
@@ -224,7 +242,7 @@ export async function kuryeOturumunuSunucudanDogrula(
       // Sunucu çevrimdışıysa oturumu aniden kapatma, yalnızca sunucu açık ve kayıt yoksa/askıdaysa kapat
       return { durum: 'cevrimdisi' };
     }
-    if (!kuryeHesabiAktifMi(guncel)) {
+    if (!kuryePaneleGirebilirMi(guncel)) {
       return { durum: 'gecersiz' };
     }
     return { durum: 'gecerli', kullanici: guvenliKullaniciNesnesi(guncel) };
@@ -385,11 +403,10 @@ export async function kuryeGirisYap(
     };
   }
 
-  if (!kuryeHesabiAktifMi(kayit)) {
+  if (!kuryePaneleGirebilirMi(kayit)) {
     return {
       basarili: false,
-      mesaj:
-        'Hesabınız henüz Süper Admin / Patron tarafından onaylanmadı. Onaylandıktan sonra panele giriş yapabilirsiniz.'
+      mesaj: 'Kurye hesabınız şu anda panele giriş için uygun değil.'
     };
   }
 
@@ -553,6 +570,8 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     p1_belge_gorsel_url: girdi.p1_belge_gorsel_url || '',
     faaliyet_belge_gorsel_url: girdi.faaliyet_belge_gorsel_url || '',
     ehliyet_gorsel_url: girdi.ehliyet_gorsel_url || '',
+    belgeler_tamam_mi: false,
+    belge_yukleme_tarihi: '',
     onayli_mi: false,
     onay_durumu: 'beklemede',
     askida_mi: false,
@@ -585,6 +604,8 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
       p1_belge_gorsel_url: girdi.p1_belge_gorsel_url || '',
       faaliyet_belge_gorsel_url: girdi.faaliyet_belge_gorsel_url || '',
       ehliyet_gorsel_url: girdi.ehliyet_gorsel_url || '',
+      belgeler_tamam_mi: false,
+      belge_yukleme_tarihi: '',
       onayli_mi: false,
       onay_durumu: 'beklemede',
       durum: 'molada',
@@ -600,8 +621,8 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
 
   patronBildirimiEkle(
     'yeni_kurye',
-    'Yeni Kurye Başvurusu 🛵',
-    `${adSoyad} (${duzgunTelefon} • ${kullaniciBelgesi.ilce} • ${aracTipi}) kurye başvurusu yaptı. Onay bekliyor.`,
+    'Yeni Kurye Kaydı 🛵',
+    `${adSoyad} (${duzgunTelefon} • ${kullaniciBelgesi.ilce} • ${aracTipi}) kayıt oldu. Belge yüklemesi ve onay bekleniyor.`,
     kimlikId
   );
 
@@ -631,7 +652,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
   return {
     basarili: true,
     mesaj:
-      'Kurye başvurunuz alındı! Sözleşmeleriniz zaman damgası ile mühürlendi; Süper Admin onayı sonrasında giriş yapabilirsiniz.',
+      'Kaydınız oluşturuldu! Panelden belgelerinizi yükleyip onaylanana kadar açık işleri canlı olarak takip edebilirsiniz.',
     kullanici: guvenliKullaniciNesnesi(kullaniciBelgesi)
   };
 }

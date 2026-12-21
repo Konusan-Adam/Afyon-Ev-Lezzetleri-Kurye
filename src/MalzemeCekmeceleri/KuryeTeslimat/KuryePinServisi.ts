@@ -49,11 +49,13 @@ export async function kuryePaketiUzerineAl(
       (kuryeKaydi.onayli_mi === false ||
         kuryeKaydi.askida_mi === true ||
         kuryeKaydi.onay_durumu === 'beklemede' ||
-        kuryeKaydi.onay_durumu === 'askida')
+        kuryeKaydi.onay_durumu === 'askida' ||
+        kuryeKaydi.onay_durumu === 'reddedildi')
     ) {
       return {
         basarili: false,
-        mesaj: 'Hesabınız henüz patron tarafından onaylanmadı. Onaysız kuryeler paket teslim alamaz!'
+        mesaj:
+          'Belgelerinizi yükleyip Patron onayını almadan paket alamazsınız. Lütfen "Belgelerim" alanından eksik evraklarınızı tamamlayın.'
       };
     }
 
