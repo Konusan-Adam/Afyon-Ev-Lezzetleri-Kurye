@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     public static final String ANAHTAR_AKTIF_SIPARIS_ID = "aktif_siparis_id";
     public static final String ANAHTAR_ROL = "kullanici_rol";
     public static final String ANAHTAR_GOREVDE = "kurye_gorevde";
+    public static final String ANAHTAR_MOLADA = "kurye_molada";
     public static final String ANAHTAR_ZIL_KIMLIK = "zil_kimlik";
     public static final String ANAHTAR_ZIL_SES_SEVIYESI = "zil_ses_seviyesi";
     public static final String OZEL_ZIL_DOSYASI = "ozel_zil_sesi.audio";
@@ -424,6 +425,28 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void molaDurumuAyarla(boolean moladaMi) {
+            SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
+            tercihler.edit()
+                .putBoolean(ANAHTAR_MOLADA, moladaMi)
+                .putBoolean(ANAHTAR_GOREVDE, true)
+                .apply();
+
+            String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
+            if (kuryeId == null || kuryeId.trim().isEmpty()) {
+                return;
+            }
+
+            Intent servisIntent = new Intent(aktivite, DinleyiciServisi.class);
+            servisIntent.setAction(DinleyiciServisi.EYLEM_OTURUM_GUNCELLENDI);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                aktivite.startForegroundService(servisIntent);
+            } else {
+                aktivite.startService(servisIntent);
+            }
+        }
+
+        @JavascriptInterface
         public void oturumKapat() {
             SharedPreferences tercihler = aktivite.getSharedPreferences(TERCIH_ADI, Context.MODE_PRIVATE);
             tercihler.edit()
@@ -435,6 +458,7 @@ public class MainActivity extends Activity {
                 .remove(ANAHTAR_AKTIF_SIPARIS_ID)
                 .remove(ANAHTAR_ROL)
                 .remove(ANAHTAR_GOREVDE)
+                .remove(ANAHTAR_MOLADA)
                 .apply();
 
             Intent servisIntent = new Intent(aktivite, DinleyiciServisi.class);

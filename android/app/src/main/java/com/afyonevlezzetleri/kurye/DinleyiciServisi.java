@@ -153,9 +153,14 @@ public class DinleyiciServisi extends Service {
             String kuryeAdi = tercihler.getString(MainActivity.ANAHTAR_KURYE_ADI, "Kurye");
             String aktifRol = tercihler.getString(MainActivity.ANAHTAR_ROL, "kurye");
             boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
+            boolean molada = tercihler.getBoolean(MainActivity.ANAHTAR_MOLADA, false);
             boolean kuryeRolu = kuryeRoluMu(aktifRol);
 
-            String durumMetni = kuryeAdi + (gorevde ? " görevde — arka plan konum & paket takibi açık." : " pasif/molada.");
+            String durumMetni = kuryeAdi + (
+                !gorevde
+                    ? " pasif."
+                    : (molada ? " molada — çevrimiçi, görev dışı." : " görevde — arka plan konum & paket takibi açık.")
+            );
             if (uygulamaOnPlanda) {
                 onPlanServisiniBaslat(durumMetni);
                 konumTakibiniDurdur();
@@ -164,7 +169,7 @@ public class DinleyiciServisi extends Service {
                 if (bildirimYoneticisi != null) {
                     bildirimYoneticisi.notify(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur(durumMetni));
                 }
-                if (!gorevde) {
+                if (!gorevde || molada) {
                     konumTakibiniDurdur();
                 } else if (kuryeRolu) {
                     sonKonumGonderimZamaniMs = 0L;
@@ -617,7 +622,8 @@ public class DinleyiciServisi extends Service {
             String temizSiparisId = aktifSiparisId != null ? aktifSiparisId.trim() : "";
 
             boolean yoldaMi = !temizSiparisId.isEmpty();
-            String durum = yoldaMi ? "yolda" : "bosta";
+            boolean molada = !yoldaMi && tercihler.getBoolean(MainActivity.ANAHTAR_MOLADA, false);
+            String durum = yoldaMi ? "yolda" : (molada ? "molada" : "bosta");
             String simdiIso = utcIsoTarih();
 
             JSONObject konumVeri = new JSONObject()
@@ -631,10 +637,10 @@ public class DinleyiciServisi extends Service {
                 .put("durum", durum)
                 .put("aktif_mi", true)
                 .put("cevrimici_mi", true)
-                .put("musait_mi", !yoldaMi)
-                .put("molada_mi", false)
-                .put("gorevde_mi", true)
-                .put("gps_aktif_mi", true)
+                .put("musait_mi", !yoldaMi && !molada)
+                .put("molada_mi", molada)
+                .put("gorevde_mi", !molada)
+                .put("gps_aktif_mi", !molada)
                 .put("tamamlandi_mi", false)
                 .put("batarya_yuzde", bataryaYuzdesiOku())
                 .put("son_durum_zamani", simdiIso)
@@ -642,15 +648,17 @@ public class DinleyiciServisi extends Service {
                 .put("guncellenme_tarihi", simdiIso)
                 .put("guncellenme_zamani", simdiIso);
 
-            Location konum = guncelKonumGetir();
-            if (konumGecerliMi(konum)) {
-                float hamHiz = konum.hasSpeed() ? konum.getSpeed() : 0f;
-                int hizKmh = hamHiz > 0f ? Math.round(hamHiz * 3.6f) : 0;
-                int dogrulukM = konum.hasAccuracy() ? Math.max(0, Math.round(konum.getAccuracy())) : 0;
-                konumVeri.put("enlem", konum.getLatitude());
-                konumVeri.put("boylam", konum.getLongitude());
-                konumVeri.put("anlik_hiz_kmh", hizKmh);
-                konumVeri.put("dogruluk_m", dogrulukM);
+            if (!molada) {
+                Location konum = guncelKonumGetir();
+                if (konumGecerliMi(konum)) {
+                    float hamHiz = konum.hasSpeed() ? konum.getSpeed() : 0f;
+                    int hizKmh = hamHiz > 0f ? Math.round(hamHiz * 3.6f) : 0;
+                    int dogrulukM = konum.hasAccuracy() ? Math.max(0, Math.round(konum.getAccuracy())) : 0;
+                    konumVeri.put("enlem", konum.getLatitude());
+                    konumVeri.put("boylam", konum.getLongitude());
+                    konumVeri.put("anlik_hiz_kmh", hizKmh);
+                    konumVeri.put("dogruluk_m", dogrulukM);
+                }
             }
 
             belgeKaydetIstegi("kurye_konumlari", kuryeId, konumVeri);
@@ -663,9 +671,9 @@ public class DinleyiciServisi extends Service {
                     .put("durum", durum)
                     .put("aktif_mi", true)
                     .put("cevrimici_mi", true)
-                    .put("musait_mi", !yoldaMi)
-                    .put("molada_mi", false)
-                    .put("gorevde_mi", true)
+                    .put("musait_mi", !yoldaMi && !molada)
+                    .put("molada_mi", molada)
+                    .put("gorevde_mi", !molada)
                     .put("siparis_id", yoldaMi ? temizSiparisId : JSONObject.NULL)
                     .put("son_durum_zamani", simdiIso)
                     .put("son_sinyal_zamani", simdiIso)
@@ -754,7 +762,12 @@ public class DinleyiciServisi extends Service {
                     aktifSiparisleriKontrolEt("siparisler", null, null, false, temizRol, temizKimlik);
                     aktifSiparisleriKontrolEt("sube_siparisleri", null, null, true, temizRol, temizKimlik);
                 } else {
-                    konumTakibiniBaslat();
+                    boolean molada = tercihler.getBoolean(MainActivity.ANAHTAR_MOLADA, false);
+                    if (molada) {
+                        konumTakibiniDurdur();
+                    } else {
+                        konumTakibiniBaslat();
+                    }
                     kuryeArkaPlanSinyaliGonder(tercihler, temizKimlik);
                     aktifSiparisleriKontrolEt("siparisler", null, null, false, temizRol, temizKimlik);
                     aktifSiparisleriKontrolEt("sube_siparisleri", null, null, true, temizRol, temizKimlik);
@@ -887,7 +900,9 @@ public class DinleyiciServisi extends Service {
                         && !aktifKullaniciKimligi.isEmpty()
                         && aktifKullaniciKimligi.equals(atananKurye);
                     boolean paketHazir = "paketlendi".equals(durum) || "teslime_hazir".equals(durum);
-                    yeniGorevHazir = paketHazir && (atananKurye.isEmpty() || kuryeyeAtandi);
+                    SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
+                    boolean molada = tercihler.getBoolean(MainActivity.ANAHTAR_MOLADA, false);
+                    yeniGorevHazir = paketHazir && (kuryeyeAtandi || (!molada && atananKurye.isEmpty()));
                 }
 
                 if (yeniGorevHazir && !bilinenSiparisler.contains(izlemeAnahtari)) {

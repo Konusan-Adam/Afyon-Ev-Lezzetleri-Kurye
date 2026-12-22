@@ -177,7 +177,7 @@ function durumAlanlariOlustur(
       konumAlanlari: {
         ...temel,
         gps_aktif_mi: false,
-        tamamlandi_mi: true,
+        tamamlandi_mi: false,
         guncellenme_zamani: simdi
       }
     };
@@ -350,6 +350,7 @@ export async function kuryeHeartbeatGonder(
     telefon?: string;
     aracTipi?: string;
     plaka?: string;
+    moladaMi?: boolean;
   }
 ): Promise<boolean> {
   const temizKuryeId = String(kuryeId || '').trim();
@@ -357,7 +358,12 @@ export async function kuryeHeartbeatGonder(
 
   const guncelTarih = new Date().toISOString();
   const ilkTasinanSiparisId = ilkGecerliSiparisIdAl(tasinanSiparisIdleri);
-  const aktifDurum: KuryeHaritaDurumu = ilkTasinanSiparisId ? 'yolda' : 'bosta';
+  const molada = !ilkTasinanSiparisId && profilBilgisi?.moladaMi === true;
+  const aktifDurum: KuryeHaritaDurumu = ilkTasinanSiparisId
+    ? 'yolda'
+    : molada
+      ? 'molada'
+      : 'bosta';
 
   try {
     const sonuc = await mariaDbBelgeKaydet(
@@ -373,10 +379,10 @@ export async function kuryeHeartbeatGonder(
         durum: aktifDurum,
         aktif_mi: true,
         cevrimici_mi: true,
-        musait_mi: !ilkTasinanSiparisId,
-        molada_mi: false,
-        gorevde_mi: true,
-        gps_aktif_mi: true,
+        musait_mi: !ilkTasinanSiparisId && !molada,
+        molada_mi: molada,
+        gorevde_mi: !molada,
+        gps_aktif_mi: !molada,
         tamamlandi_mi: false,
         siparis_id: ilkTasinanSiparisId || null,
         son_sinyal_zamani: guncelTarih,
@@ -469,9 +475,7 @@ export async function kuryeBaslangicDurumunuSenkronizeEt(
 
   if (tasinanlar.length > 0) {
     hedefSiparisId = tasinanlar[0];
-    hedefDurum = tercih.nobetAcik ? 'yolda' : 'cevrimdisi';
-  } else if (!tercih.nobetAcik) {
-    hedefDurum = 'cevrimdisi';
+    hedefDurum = 'yolda';
   } else if (tercih.moladaMi) {
     hedefDurum = 'molada';
   } else {

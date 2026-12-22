@@ -2,6 +2,7 @@ export interface AfyonKuryeAndroidKopru {
   oturumAyarla?: (kuryeId: string, kuryeAdi: string, rol: string) => void;
   konumProfiliAyarla?: (telefon: string, aracTipi: string, plaka: string, aktifSiparisId: string) => void;
   gorevDurumuAyarla?: (gorevde: boolean) => void;
+  molaDurumuAyarla?: (moladaMi: boolean) => void;
   oturumKapat?: () => void;
   zilAyarla?: (seciliKimlik: string, sesSeviyesi: number, ozelSesVeriUrl: string) => void;
   zilCal?: (baslik: string, detay: string, kesintisiz: boolean, sureSn: number) => void;
@@ -60,6 +61,19 @@ export function androidGorevDurumuAyarla(gorevde: boolean): void {
     kopruGetir()?.gorevDurumuAyarla?.(Boolean(gorevde));
   } catch {
     // Tarayıcı ortamında sessiz geçiş
+  }
+}
+
+export function androidMolaDurumuAyarla(moladaMi: boolean): boolean {
+  try {
+    const kopru = kopruGetir();
+    if (typeof kopru?.molaDurumuAyarla !== 'function') {
+      return false;
+    }
+    kopru.molaDurumuAyarla(Boolean(moladaMi));
+    return true;
+  } catch {
+    return false;
   }
 }
 

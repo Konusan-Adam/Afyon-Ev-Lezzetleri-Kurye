@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  kuryeCevrimdisiYap,
   kuryeHeartbeatGonder,
   kuryeKonumunuKaydet
 } from './kuryeKonumGonderici';
@@ -39,7 +38,6 @@ export function useKuryeKonumYayini({
 
   const temizKuryeId = String(kuryeId || '').trim();
   const sonGonderimZamaniRef = useRef<number>(0);
-  const sonCevrimdisiZamaniRef = useRef<number>(0);
   const nobetAcikRef = useRef<boolean>(nobetAcik);
   const moladaMiRef = useRef<boolean>(moladaMi);
   const tasinanPaketIdleriRef = useRef<string[]>(tasinanPaketIdleri);
@@ -63,46 +61,46 @@ export function useKuryeKonumYayini({
     tasinanPaketIdleriRef.current = tasinanPaketIdleri;
   }, [tasinanPaketAnahtari, tasinanPaketIdleri]);
 
-  // Arka plana atılma / sekme kapanma / görünürlük dönüşü yönetimi
-  // Not: Ekran kilitlendiğinde, başka uygulamaya geçildiğinde veya panel alta alındığında
-  // kurye kesinlikle otomatik çevrimdışı yapılmaz; Android DinleyiciServisi arka planda devam eder.
+  // Arka plandan / ekran kilidinden dönüşte durumu ve GPS takibini tazele
+  // Kural: Kurye yalnızca "Güvenli Çıkış" butonuna bastığında çevrimdışı olur;
+  // sekme kapanması, arka plana geçiş, mola veya geçici GPS hatası asla çevrimdışı yapmaz.
   useEffect(() => {
     if (!temizKuryeId) return;
 
-    const androidIcindeMi =
-      typeof window !== 'undefined' && Boolean((window as any).AfyonKuryeAndroid);
-
-    const sadeceTarayiciKapanisGonder = () => {
-      if (androidIcindeMi || !nobetAcikRef.current) return;
-      const simdi = Date.now();
-      if (simdi - sonCevrimdisiZamaniRef.current < 800) return;
-      sonCevrimdisiZamaniRef.current = simdi;
-      kuryeCevrimdisiYap(temizKuryeId, {
-        keepalive: true,
-        siparisId: tasinanPaketIdleriRef.current[0] || null
-      });
-    };
-
     const gorunurlukDegisti = () => {
       if (document.visibilityState === 'visible') {
-        sonCevrimdisiZamaniRef.current = 0;
         onArkaPlandanDonusRef.current?.();
         setGorunurlukYenileSayaci((s) => s + 1);
       }
     };
 
     document.addEventListener('visibilitychange', gorunurlukDegisti);
-    if (!androidIcindeMi) {
-      window.addEventListener('beforeunload', sadeceTarayiciKapanisGonder);
-    }
-
     return () => {
       document.removeEventListener('visibilitychange', gorunurlukDegisti);
-      if (!androidIcindeMi) {
-        window.removeEventListener('beforeunload', sadeceTarayiciKapanisGonder);
-      }
     };
   }, [temizKuryeId]);
+
+  // Mola modunda çevrimiçi görünürlüğün düşmemesi için periyodik 'molada' sinyali gönder
+  useEffect(() => {
+    if (!temizKuryeId || !nobetAcik || !moladaMi) return;
+
+    setYayinAktif(false);
+    const molaSinyaliGonder = () => {
+      kuryeHeartbeatGonder(temizKuryeId, tasinanPaketIdleriRef.current, {
+        kuryeAdi,
+        telefon,
+        aracTipi,
+        plaka,
+        moladaMi: true
+      });
+    };
+
+    molaSinyaliGonder();
+    const molaTimer = setInterval(molaSinyaliGonder, HEARTBEAT_ARALIGI_MS);
+    return () => {
+      clearInterval(molaTimer);
+    };
+  }, [temizKuryeId, nobetAcik, moladaMi, kuryeAdi, telefon, aracTipi, plaka, gorunurlukYenileSayaci]);
 
   // GPS takibi ve 15 saniyelik canlı sinyal (heartbeat)
   useEffect(() => {
@@ -150,13 +148,10 @@ export function useKuryeKonumYayini({
       }
     };
 
-    const takipDurdurVeCevrimdisiYap = (sebep: string) => {
+    const konumHatasiBildir = (sebep: string) => {
       takibiTemizle();
       setYayinAktif(false);
       setHataMesaji(sebep);
-      kuryeCevrimdisiYap(temizKuryeId, {
-        siparisId: tasinanPaketIdleriRef.current[0] || null
-      });
       onKonumTakibiDurduRef.current?.(sebep);
     };
 
@@ -227,7 +222,7 @@ export function useKuryeKonumYayini({
     };
 
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      takipDurdurVeCevrimdisiYap('Cihazda GPS konum servisi bulunamadı.');
+      konumHatasiBildir('Cihazda GPS konum servisi bulunamadı. Oturumunuz çevrimiçi kalmaya devam ediyor.');
       return () => {
         if (bataryaNesnesi?.removeEventListener) {
           bataryaNesnesi.removeEventListener('levelchange', bataryaGuncelle);
@@ -239,7 +234,7 @@ export function useKuryeKonumYayini({
       (pos) => gpsBasarili(pos, true),
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
-          takipDurdurVeCevrimdisiYap('Konum izni reddedildiği için kurye çevrimdışı yapıldı.');
+          setHataMesaji('Konum izni kapalı görünüyor. Canlı takip için konum iznini açınız (oturumunuz çevrimiçi kalır).');
         } else {
           setHataMesaji('Cihaz GPS sinyali bekleniyor. Lütfen konum iznini açınız.');
         }
@@ -251,7 +246,7 @@ export function useKuryeKonumYayini({
       (pos) => gpsBasarili(pos, false),
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
-          takipDurdurVeCevrimdisiYap('Konum izni kapatıldığı için kurye çevrimdışı yapıldı.');
+          setHataMesaji('Konum izni kapalı görünüyor. Canlı takip için konum iznini açınız (oturumunuz çevrimiçi kalır).');
         } else {
           setHataMesaji('Cihaz GPS izni bekleniyor veya sinyal zayıf.');
         }
@@ -266,7 +261,7 @@ export function useKuryeKonumYayini({
         (pos) => gpsBasarili(pos, false),
         (err) => {
           if (err.code === err.PERMISSION_DENIED) {
-            takipDurdurVeCevrimdisiYap('Konum takibi durduruldu.');
+            setHataMesaji('Konum izni kapalı görünüyor. Lütfen konum iznini açınız.');
           }
         },
         { enableHighAccuracy: true, timeout: 5000, maximumAge: 4000 }

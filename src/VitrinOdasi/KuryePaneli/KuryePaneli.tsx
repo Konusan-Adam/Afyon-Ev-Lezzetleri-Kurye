@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Bike,
   CheckCircle2,
-  Power,
   Clock,
   AlertCircle
 } from 'lucide-react';
@@ -45,8 +44,8 @@ import { kuryeZiliSustur } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZil
 import { zilAyariniYukle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/ZilSesiYonetimi';
 import {
   androidGorevDurumuAyarla,
-  androidKonumIzniIste,
   androidKonumProfiliAyarla,
+  androidMolaDurumuAyarla,
   androidOrtamiMi,
   androidOturumAyarla,
   androidOturumKapat,
@@ -76,7 +75,6 @@ export const KuryePaneli: React.FC = () => {
       const kayit = baslangicKuryeId
         ? localStorage.getItem(`afyon_kurye_nobet_tercihi_${baslangicKuryeId}`)
         : null;
-      if (kayit === 'kapali') return { nobetAcik: false, moladaMi: false };
       if (kayit === 'molada') return { nobetAcik: true, moladaMi: true };
       if (kayit === 'aktif') return { nobetAcik: true, moladaMi: false };
     } catch {
@@ -92,7 +90,6 @@ export const KuryePaneli: React.FC = () => {
   const baslangicTercihi = baslangicTercihOku();
   const [nobetAcik, setNobetAcik] = useState<boolean>(baslangicTercihi.nobetAcik);
   const [moladaMi, setMoladaMi] = useState<boolean>(baslangicTercihi.moladaMi);
-  const gorevde = nobetAcik && !moladaMi;
   const [aktifSekme, setAktifSekme] = useState<KuryeSekmeTipi>('aktif_paketler');
   const [qrTaramaAcik, setQrTaramaAcik] = useState(false);
   const [seciliSiparisKodu, setSeciliSiparisKodu] = useState('');
@@ -138,11 +135,17 @@ export const KuryePaneli: React.FC = () => {
     yenidenKontrolEt: guncellemeYenidenKontrolEt
   } = useApkGuncelleme();
 
-  // Android native arka plan dinleyici servisine kurye kimliğini, görev durumunu ve zil ayarını aktar
+  // Android native arka plan dinleyici servisine kurye kimliğini, mola durumunu ve zil ayarını aktar
   useEffect(() => {
     if (androidIcinde && kuryeId) {
       androidOturumAyarla(kuryeId, kuryeAdi, aktifKullanici?.rol || 'kurye');
-      androidGorevDurumuAyarla(gorevde);
+      const molaDestekli = androidMolaDurumuAyarla(moladaMi);
+      if (molaDestekli) {
+        androidGorevDurumuAyarla(nobetAcik);
+      } else {
+        // Eski APK sürümlerinde mola durumunu 'bosta' ile ezmemek için güvenli geriye dönük uyumluluk
+        androidGorevDurumuAyarla(nobetAcik && !moladaMi);
+      }
       const mevcutZil = zilAyariniYukle();
       androidZilAyarla(
         mevcutZil.seciliKimlik,
@@ -150,7 +153,7 @@ export const KuryePaneli: React.FC = () => {
         mevcutZil.seciliKimlik === 'ozel' ? mevcutZil.ozelSesVeriUrl : ''
       );
     }
-  }, [androidIcinde, kuryeId, kuryeAdi, aktifKullanici?.rol, gorevde]);
+  }, [androidIcinde, kuryeId, kuryeAdi, aktifKullanici?.rol, nobetAcik, moladaMi]);
 
   // Web Push FCM Token Kaydı ve Ön Plan / Arka Plan Mesaj Dinleyicisi
   useEffect(() => {
@@ -329,8 +332,6 @@ export const KuryePaneli: React.FC = () => {
       sunucuDurumunuSenkronizeEt().catch(() => {});
     },
     onKonumTakibiDurdu: (sebep) => {
-      setNobetAcik(false);
-      setMoladaMi(false);
       mesajGoster(sebep);
     }
   });
@@ -426,44 +427,6 @@ export const KuryePaneli: React.FC = () => {
     return sonuc;
   };
 
-  const nobeteBasla = async () => {
-    if (durumDegisiyor || !kuryeId) return;
-    if (androidIcinde) {
-      androidKonumIzniIste();
-    }
-    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      try {
-        navigator.geolocation.getCurrentPosition(
-          () => {},
-          () => {},
-          { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-        );
-      } catch {
-        // Yoksay — useKuryeKonumYayini hata mesajını gösterecek
-      }
-    }
-    setDurumDegisiyor(true);
-    setNobetAcik(true);
-    setMoladaMi(false);
-    nobetTercihiKaydet('aktif');
-    try {
-      const hedefDurum = ilkTasinanSiparisId ? 'yolda' : 'bosta';
-      await kuryeNobetDurumunuKaydet(kuryeId, hedefDurum, {
-        siparisId: ilkTasinanSiparisId || null
-      });
-      mesajGoster(
-        ilkTasinanSiparisId
-          ? 'Nöbete başlandı! Aktif teslimatınız devam ediyor.'
-          : 'Nöbete başlandı! Çevrimiçi ve paket almaya müsaitsiniz.'
-      );
-    } catch (err) {
-      console.warn('Nöbete başlama hatası:', err);
-      mesajGoster('Durum sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol ediniz.');
-    } finally {
-      setDurumDegisiyor(false);
-    }
-  };
-
   const molaDurumunuDegistir = async () => {
     if (durumDegisiyor || !kuryeId) return;
     const yeniMoladaMi = !moladaMi;
@@ -480,7 +443,7 @@ export const KuryePaneli: React.FC = () => {
     try {
       if (yeniMoladaMi) {
         await kuryeNobetDurumunuKaydet(kuryeId, 'molada', { siparisId: null });
-        mesajGoster('Molaya geçildi. Müsaitlik pasif, konum gönderimi duraklatıldı.');
+        mesajGoster('Molaya geçildi. Çevrimiçi (Molada) görünüyorsunuz; yeni görev alarmı duraklatıldı.');
       } else {
         await kuryeNobetDurumunuKaydet(kuryeId, 'bosta', { siparisId: null });
         mesajGoster('Moladan çıkıldı! Tekrar müsait durumdasınız.');
@@ -490,28 +453,6 @@ export const KuryePaneli: React.FC = () => {
       setMoladaMi(!yeniMoladaMi);
       nobetTercihiKaydet(!yeniMoladaMi ? 'molada' : 'aktif');
       mesajGoster('Mola durumu sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol ediniz.');
-    } finally {
-      setDurumDegisiyor(false);
-    }
-  };
-
-  const nobetiKapat = async () => {
-    if (durumDegisiyor || !kuryeId) return;
-    if (tasinanPaketIdleri.length > 0) {
-      mesajGoster('Üzerinizde teslim edilmemiş aktif sipariş varken nöbeti kapatamazsınız.');
-      return;
-    }
-
-    setDurumDegisiyor(true);
-    setNobetAcik(false);
-    setMoladaMi(false);
-    nobetTercihiKaydet('kapali');
-    try {
-      await kuryeCevrimdisiYap(kuryeId, { siparisId: null });
-      mesajGoster('Nöbet kapatıldı. Çevrimdışı durumundasınız.');
-    } catch (err) {
-      console.warn('Nöbet kapatma hatası:', err);
-      mesajGoster('Nöbet kapatma bilgisi sunucuya iletilemedi.');
     } finally {
       setDurumDegisiyor(false);
     }
@@ -560,15 +501,10 @@ export const KuryePaneli: React.FC = () => {
                 {aktifKullanici?.ad_soyad || 'Kurye Personeli'}
               </h1>
               <div className="flex items-center gap-1.5 text-[11px] leading-tight mt-0.5 truncate">
-                {!nobetAcik ? (
-                  <span className="inline-flex items-center gap-1.5 text-rose-300 font-semibold shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                    <span>Çevrimdışı</span>
-                  </span>
-                ) : moladaMi ? (
+                {moladaMi ? (
                   <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                    <span>Molada</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                    <span>Molada • Çevrimiçi</span>
                   </span>
                 ) : ilkTasinanSiparisId ? (
                   <span className="inline-flex items-center gap-1.5 text-sky-300 font-semibold shrink-0">
@@ -590,47 +526,22 @@ export const KuryePaneli: React.FC = () => {
             </div>
           </div>
 
-          {/* Sağ: Nöbet Kontrolleri + Sistem Bildirim Zili */}
+          {/* Sağ: Mola/Devam Kontrolü + Sistem Bildirim Zili (Çevrimdışı yalnızca Güvenli Çıkış ile) */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {!nobetAcik ? (
-              <button
-                type="button"
-                disabled={durumDegisiyor}
-                onClick={nobeteBasla}
-                className="h-9 flex items-center gap-1.5 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300 shadow-sm shadow-emerald-950/50"
-              >
-                <Power className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Nöbete Başla</span>
-                <span className="sm:hidden">Aktif Ol</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={durumDegisiyor}
-                  onClick={molaDurumunuDegistir}
-                  className={`h-9 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
-                    moladaMi
-                      ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300'
-                      : 'bg-amber-950/70 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
-                  }`}
-                >
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span>{moladaMi ? 'Devam' : 'Mola'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={durumDegisiyor}
-                  onClick={nobetiKapat}
-                  className="h-9 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 bg-rose-950/70 hover:bg-rose-900/80 border-rose-700/70 text-rose-300"
-                  title="Nöbeti Kapat (Çevrimdışı Ol)"
-                >
-                  <Power className="w-3.5 h-3.5 shrink-0" />
-                  <span>Kapat</span>
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              disabled={durumDegisiyor}
+              onClick={molaDurumunuDegistir}
+              className={`h-9 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-60 ${
+                moladaMi
+                  ? 'bg-emerald-950/80 hover:bg-emerald-900/80 border-emerald-500/70 text-emerald-300'
+                  : 'bg-amber-950/70 hover:bg-amber-900/70 border-amber-500/60 text-amber-300'
+              }`}
+              title={moladaMi ? 'Moladan Çık (Müsait Ol)' : 'Molaya Geç (Çevrimiçi Kalır)'}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>{moladaMi ? 'Devam' : 'Mola'}</span>
+            </button>
 
             <KuryeSistemBildirimZili
               bildirimler={sistemBildirimleri}
