@@ -60,7 +60,6 @@ public class DinleyiciServisi extends Service {
     public static final String EYLEM_ZIL_CAL = "com.afyonevlezzetleri.kurye.EYLEM_ZIL_CAL";
     public static final String EYLEM_ZIL_SUSTUR = "com.afyonevlezzetleri.kurye.EYLEM_ZIL_SUSTUR";
     public static final String EYLEM_OTURUM_GUNCELLENDI = "com.afyonevlezzetleri.kurye.EYLEM_OTURUM_GUNCELLENDI";
-    public static final String EYLEM_ARKA_PLANA_CEVRIMDISI = "com.afyonevlezzetleri.kurye.EYLEM_ARKA_PLANA_CEVRIMDISI";
     public static final String EKSTRA_BASLIK = "baslik";
     public static final String EKSTRA_MESAJ = "mesaj";
     public static final String EKSTRA_KESINTISIZ = "kesintisiz";
@@ -120,7 +119,11 @@ public class DinleyiciServisi extends Service {
             }
         } catch (Exception hata) {
             try {
-                startForeground(ON_PLAN_BILDIRIM_ID, bildirim);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startForeground(ON_PLAN_BILDIRIM_ID, bildirim, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                } else {
+                    startForeground(ON_PLAN_BILDIRIM_ID, bildirim);
+                }
             } catch (Exception ignored) {
             }
         }

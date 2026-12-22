@@ -26,7 +26,7 @@ export function sepetiMutfaklaraGöreGrupla(
     // Mutfak bilgisi yoksa varsayılan mutfak oluştur
     const mutfakBilgisi: Mutfak = item.mutfak || {
       id: mutfakId,
-      ad: 'Afyon Yöresel Ev Mutfakları',
+      ad: 'Afyon Ev Lezzetleri',
       min_siparis_tutari: 100,
       teslimat_ucreti: bazUcret,
       puan: 4.8,

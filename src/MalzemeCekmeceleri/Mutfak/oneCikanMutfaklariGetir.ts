@@ -4,7 +4,7 @@ import { Mutfak } from '@/src/veritabani/VeriTipleri';
 
 /**
  * Akıllı Öne Çıkan Mutfak Çekmecesi:
- * En yüksek puanlı ve en popüler ev aşçılarını otomatik süzer ve vitrine sunar.
+ * En yüksek puanlı ve en popüler yöresel mutfakları otomatik süzer ve vitrine sunar.
  */
 export function oneCikanMutfaklariGetir() {
   const { mutfaklar, yukleniyor, hata } = mutfaklariGetir();

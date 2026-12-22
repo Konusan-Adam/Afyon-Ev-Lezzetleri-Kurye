@@ -58,7 +58,7 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   const musteriTelefon = paket.musteri_telefon || paket.telefon || '';
   const teslimatAdresi = paket.teslimat_adresi_metni || paket.teslimatAdresiMetni || paket.adres || 'Afyonkarahisar';
   const toplamTutar = paket.toplam_tutar || paket.tutar || paket.toplamTutar || 0;
-  const mutfakAdi = paket.mutfak_adi || paket.mutfakAdi || 'Afyon Ev Mutfağı';
+  const mutfakAdi = paket.mutfak_adi || paket.mutfakAdi || 'Afyon Ev Lezzetleri';
 
   const durum = (paket.durum || '').toLowerCase();
   const asama = (paket.asama || '').toLowerCase();

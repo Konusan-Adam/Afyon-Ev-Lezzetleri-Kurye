@@ -1,3 +1,20 @@
+export type SaticiTuru =
+  | 'ticari_isletme_belgeli_mutfak'
+  | 'sube_alti_uretici_sef'
+  | string;
+
+export type VergiBelgeTuru = 'vergi_levhali' | 'gvk_onayli' | string;
+
+export const SATICI_TURU_ETIKETLERI: Record<string, string> = {
+  ticari_isletme_belgeli_mutfak: 'Ticari İşletme / Belgeli Mutfak',
+  sube_alti_uretici_sef: 'Şube Altı Üretici / Şef'
+};
+
+export const VERGI_BELGE_TURU_ETIKETLERI: Record<string, string> = {
+  vergi_levhali: 'Vergi Levhalı',
+  gvk_onayli: 'GVK Onaylı'
+};
+
 export interface MutfakTipi {
   id: string;
   ad: string;
@@ -13,6 +30,10 @@ export interface MutfakTipi {
   gorsel_url?: string;
   hijyen_onayli_mi?: boolean;
   esnaf_muafiyet_onayli_mi?: boolean;
+  vergi_levhasi_onayli_mi?: boolean;
+  gvk_onayli_mi?: boolean;
+  vergi_belge_turu?: VergiBelgeTuru;
+  satici_turu?: SaticiTuru;
   onayli_mi?: boolean;
   onay_durumu?: string;
   acik_mi?: boolean;
