@@ -549,9 +549,9 @@ public class MainActivity extends Activity {
     }
 
     public static class KuryeAndroidKopru {
-        private final Activity aktivite;
+        private final MainActivity aktivite;
 
-        public KuryeAndroidKopru(Activity aktivite) {
+        public KuryeAndroidKopru(MainActivity aktivite) {
             this.aktivite = aktivite;
         }
 

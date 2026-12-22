@@ -240,11 +240,26 @@ public class DinleyiciServisi extends Service {
 
             if (uygulamaOnPlanda) {
                 konumTakibiniDurdur();
-            } else if (!gorevde || molada) {
+            } else if (!gorevde) {
                 konumTakibiniDurdur();
             } else if (kuryeRolu) {
                 sonKonumGonderimZamaniMs = 0L;
-                konumTakibiniBaslat();
+                if (molada) {
+                    konumTakibiniDurdur();
+                } else {
+                    konumTakibiniBaslat();
+                }
+                final String kuryeIdKopya = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+                if (kuryeIdKopya != null && !kuryeIdKopya.trim().isEmpty()
+                    && zamanlayici != null && !zamanlayici.isShutdown()) {
+                    zamanlayici.execute(() -> {
+                        try {
+                            SharedPreferences guncelTercih = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
+                            kuryeArkaPlanSinyaliGonder(guncelTercih, kuryeIdKopya.trim());
+                        } catch (Throwable ignored) {
+                        }
+                    });
+                }
             }
         }
         return START_STICKY;

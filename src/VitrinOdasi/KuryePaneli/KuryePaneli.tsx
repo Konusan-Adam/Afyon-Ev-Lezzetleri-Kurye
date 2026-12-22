@@ -443,9 +443,11 @@ export const KuryePaneli: React.FC = () => {
     try {
       if (yeniMoladaMi) {
         await kuryeNobetDurumunuKaydet(kuryeId, 'molada', { siparisId: null });
+        aktifKullaniciGuncelle({ durum: 'molada', molada_mi: true } as any);
         mesajGoster('Molaya geçildi. Çevrimiçi (Molada) görünüyorsunuz; yeni görev alarmı duraklatıldı.');
       } else {
         await kuryeNobetDurumunuKaydet(kuryeId, 'bosta', { siparisId: null });
+        aktifKullaniciGuncelle({ durum: 'bosta', molada_mi: false } as any);
         mesajGoster('Moladan çıkıldı! Tekrar müsait durumdasınız.');
       }
     } catch (err) {

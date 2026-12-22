@@ -254,6 +254,7 @@ export function ikiliManifestOlustur({
     'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.ACCESS_FINE_LOCATION',
     'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_BACKGROUND_LOCATION',
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_LOCATION',
     'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
@@ -349,6 +350,10 @@ export function ikiliManifestOlustur({
                   {
                     etiket: 'action',
                     ozellikler: [{ ad: 'name', android: true, tip: TIP_METIN, deger: 'android.intent.action.QUICKBOOT_POWERON' }]
+                  },
+                  {
+                    etiket: 'action',
+                    ozellikler: [{ ad: 'name', android: true, tip: TIP_METIN, deger: `${paketKimligi}.EYLEM_SERVIS_YENIDEN_BASLAT` }]
                   }
                 ]
               }

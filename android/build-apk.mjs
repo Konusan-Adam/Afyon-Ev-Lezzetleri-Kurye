@@ -195,26 +195,17 @@ async function anaDerleme() {
   });
   let classesDex = null;
   if (ortam.sdkMevcut && ortam.javacVar) {
-    try {
-      classesDex = sdkIleDexDerle({
-        sdkKok: ortam.sdkKok,
-        javaKokDizini: path.join(ANDROID_DIZIN, 'app', 'src', 'main', 'java'),
-        geciciDizin: path.join(ANDROID_DIZIN, '.gecici-dex')
-      });
-      if (classesDex) {
-        console.log('[4/6] Java kaynakları gerçek Android SDK (javac + d8) ile derlendi.');
-      }
-    } catch (sdkHata) {
-      console.warn('[Uyarı] SDK derlemesi atlandı, dahili DEX üreticisine geçiliyor:', sdkHata?.message || sdkHata);
-    }
-  }
-
-  if (!classesDex) {
-    classesDex = dexOlustur({
-      paketKimligi: PAKET_KIMLIGI,
-      surumAdi: surumMeta.version,
-      surumKodu: surumMeta.versionCode
+    classesDex = sdkIleDexDerle({
+      sdkKok: ortam.sdkKok,
+      javaKokDizini: path.join(ANDROID_DIZIN, 'app', 'src', 'main', 'java'),
+      geciciDizin: path.join(ANDROID_DIZIN, '.gecici-dex')
     });
+    if (!classesDex) {
+      throw new Error('Android SDK (javac + d8) ile classes.dex üretilemedi.');
+    }
+    console.log('[4/6] Java kaynakları gerçek Android SDK (javac + d8) ile derlendi.');
+  } else {
+    throw new Error('Android SDK veya javac bulunamadı; gerçek APK derlemesi durduruldu.');
   }
 
   const webVarliklari = dizinDosyalariniTopla(ASSETS_WWW_DIZIN);
