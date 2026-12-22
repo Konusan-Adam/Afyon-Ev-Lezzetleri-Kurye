@@ -1,6 +1,7 @@
 package com.afyonevlezzetleri.kurye;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -26,8 +27,10 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -57,9 +60,12 @@ public class DinleyiciServisi extends Service {
 
     public static volatile boolean uygulamaOnPlanda = false;
 
+    private static final String LOG_ETIKETI = "AfyonKuryeServis";
+
     public static final String EYLEM_ZIL_CAL = "com.afyonevlezzetleri.kurye.EYLEM_ZIL_CAL";
     public static final String EYLEM_ZIL_SUSTUR = "com.afyonevlezzetleri.kurye.EYLEM_ZIL_SUSTUR";
     public static final String EYLEM_OTURUM_GUNCELLENDI = "com.afyonevlezzetleri.kurye.EYLEM_OTURUM_GUNCELLENDI";
+    public static final String EYLEM_SERVIS_YENIDEN_BASLAT = "com.afyonevlezzetleri.kurye.EYLEM_SERVIS_YENIDEN_BASLAT";
     public static final String EKSTRA_BASLIK = "baslik";
     public static final String EKSTRA_MESAJ = "mesaj";
     public static final String EKSTRA_KESINTISIZ = "kesintisiz";
@@ -72,6 +78,7 @@ public class DinleyiciServisi extends Service {
     private static final String ALARM_KANAL_ID = "afyon_kurye_siparis_alarmi";
     private static final int ON_PLAN_BILDIRIM_ID = 3001;
     private static final int ALARM_BILDIRIM_ID = 3002;
+    private static final int YENIDEN_BASLAT_ISTEK_KODU = 3099;
 
     private PowerManager.WakeLock kismiKilit;
     private ScheduledExecutorService zamanlayici;
@@ -79,6 +86,9 @@ public class DinleyiciServisi extends Service {
     private LocationListener konumDinleyici;
     private volatile Location sonKonum;
     private volatile boolean konumTakibiAktif = false;
+    private volatile boolean konumServisTipiAktif = false;
+    private volatile boolean gpsKayitliMi = false;
+    private volatile boolean agKayitliMi = false;
     private long sonKonumGonderimZamaniMs = 0L;
     private long sonProfilSinyalZamaniMs = 0L;
     private final Set<String> bilinenSiparisler = new HashSet<>();
@@ -110,28 +120,87 @@ public class DinleyiciServisi extends Service {
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 int tip = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
-                if (konumIzniVarMi()) {
+                boolean konumIzin = konumIzniVarMi();
+                if (konumIzin) {
                     tip |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
                 }
                 startForeground(ON_PLAN_BILDIRIM_ID, bildirim, tip);
+                konumServisTipiAktif = konumIzin;
             } else {
                 startForeground(ON_PLAN_BILDIRIM_ID, bildirim);
+                konumServisTipiAktif = konumIzniVarMi();
             }
         } catch (Exception hata) {
+            konumServisTipiAktif = false;
+            Log.w(LOG_ETIKETI, "LOCATION tipiyle startForeground başarısız, DATA_SYNC deneniyor: " + hata.getMessage());
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
                     startForeground(ON_PLAN_BILDIRIM_ID, bildirim, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
                 } else {
                     startForeground(ON_PLAN_BILDIRIM_ID, bildirim);
                 }
-            } catch (Exception ignored) {
+            } catch (Exception icHata) {
+                Log.w(LOG_ETIKETI, "DATA_SYNC startForeground hatası: " + icHata.getMessage());
             }
+        }
+    }
+
+    private void bildirimMetniniGuncelle(String icerikMetni) {
+        try {
+            NotificationManager bildirimYoneticisi = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (bildirimYoneticisi != null) {
+                bildirimYoneticisi.notify(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur(icerikMetni));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean oturumAcikVeGorevdeMi() {
+        try {
+            SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
+            String kuryeId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+            boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
+            return kuryeId != null && !kuryeId.trim().isEmpty() && gorevde;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void yenidenBaslatmaPlanla(long gecikmeMs) {
+        if (!oturumAcikVeGorevdeMi()) return;
+        try {
+            AlarmManager alarmYoneticisi = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            if (alarmYoneticisi == null) return;
+            Intent intent = new Intent(getApplicationContext(), BootReceiver.class);
+            intent.setAction(EYLEM_SERVIS_YENIDEN_BASLAT);
+            PendingIntent bekleyen = PendingIntent.getBroadcast(
+                getApplicationContext(),
+                YENIDEN_BASLAT_ISTEK_KODU,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            long tetikZamani = SystemClock.elapsedRealtime() + Math.max(1500L, gecikmeMs);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmYoneticisi.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, tetikZamani, bekleyen);
+            } else {
+                alarmYoneticisi.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, tetikZamani, bekleyen);
+            }
+        } catch (Exception hata) {
+            Log.w(LOG_ETIKETI, "Yeniden başlatma alarmı planlanamadı: " + hata.getMessage());
         }
     }
 
     @Override
     public int onStartCommand(Intent intent, int bayraklar, int baslangicId) {
-        if (intent == null) return START_STICKY;
+        if (intent == null) {
+            if (!uygulamaOnPlanda && oturumAcikVeGorevdeMi()) {
+                if (!konumServisTipiAktif && konumIzniVarMi()) {
+                    onPlanServisiniBaslat("Afyon Kurye aktif — arka plan takibi yeniden bağlandı.");
+                }
+                konumTakibiniBaslat();
+            }
+            return START_STICKY;
+        }
 
         String eylem = intent.getAction();
         if (EYLEM_ZIL_CAL.equals(eylem)) {
@@ -148,7 +217,7 @@ public class DinleyiciServisi extends Service {
             );
         } else if (EYLEM_ZIL_SUSTUR.equals(eylem)) {
             alarmiSustur();
-        } else if (EYLEM_OTURUM_GUNCELLENDI.equals(eylem)) {
+        } else if (EYLEM_OTURUM_GUNCELLENDI.equals(eylem) || EYLEM_SERVIS_YENIDEN_BASLAT.equals(eylem)) {
             SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
             String kuryeAdi = tercihler.getString(MainActivity.ANAHTAR_KURYE_ADI, "Kurye");
             String aktifRol = tercihler.getString(MainActivity.ANAHTAR_ROL, "kurye");
@@ -161,20 +230,21 @@ public class DinleyiciServisi extends Service {
                     ? " pasif."
                     : (molada ? " molada — çevrimiçi, görev dışı." : " görevde — arka plan konum & paket takibi açık.")
             );
-            if (uygulamaOnPlanda) {
+            if (!konumServisTipiAktif && konumIzniVarMi()) {
                 onPlanServisiniBaslat(durumMetni);
-                konumTakibiniDurdur();
+            } else if (uygulamaOnPlanda) {
+                onPlanServisiniBaslat(durumMetni);
             } else {
-                NotificationManager bildirimYoneticisi = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (bildirimYoneticisi != null) {
-                    bildirimYoneticisi.notify(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur(durumMetni));
-                }
-                if (!gorevde || molada) {
-                    konumTakibiniDurdur();
-                } else if (kuryeRolu) {
-                    sonKonumGonderimZamaniMs = 0L;
-                    konumTakibiniBaslat();
-                }
+                bildirimMetniniGuncelle(durumMetni);
+            }
+
+            if (uygulamaOnPlanda) {
+                konumTakibiniDurdur();
+            } else if (!gorevde || molada) {
+                konumTakibiniDurdur();
+            } else if (kuryeRolu) {
+                sonKonumGonderimZamaniMs = 0L;
+                konumTakibiniBaslat();
             }
         }
         return START_STICKY;
@@ -183,6 +253,11 @@ public class DinleyiciServisi extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         uygulamaOnPlanda = false;
+        if (oturumAcikVeGorevdeMi()) {
+            sonKonumGonderimZamaniMs = 0L;
+            konumTakibiniBaslat();
+            yenidenBaslatmaPlanla(2000L);
+        }
         super.onTaskRemoved(rootIntent);
     }
 
@@ -195,6 +270,9 @@ public class DinleyiciServisi extends Service {
         }
         if (kismiKilit != null && kismiKilit.isHeld()) {
             kismiKilit.release();
+        }
+        if (oturumAcikVeGorevdeMi()) {
+            yenidenBaslatmaPlanla(3000L);
         }
         super.onDestroy();
     }
@@ -423,13 +501,19 @@ public class DinleyiciServisi extends Service {
     }
 
     private void konumTakibiniBaslat() {
-        if (konumTakibiAktif || !konumIzniVarMi()) return;
+        if (!konumIzniVarMi()) return;
 
         anaIsParcacigi.post(() -> {
-            if (konumTakibiAktif || uygulamaOnPlanda) return;
+            if (uygulamaOnPlanda) return;
             try {
                 konumYoneticisi = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
                 if (konumYoneticisi == null) return;
+
+                boolean gpsAktif = konumYoneticisi.isProviderEnabled(LocationManager.GPS_PROVIDER);
+                boolean agAktif = konumYoneticisi.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+                if (konumTakibiAktif && (gpsKayitliMi == gpsAktif) && (agKayitliMi == agAktif)) {
+                    return;
+                }
 
                 if (konumDinleyici != null) {
                     try {
@@ -443,6 +527,20 @@ public class DinleyiciServisi extends Service {
                     public void onLocationChanged(Location konum) {
                         if (konumGecerliMi(konum)) {
                             sonKonum = konum;
+                            if (!uygulamaOnPlanda && zamanlayici != null && !zamanlayici.isShutdown()) {
+                                zamanlayici.execute(() -> {
+                                    try {
+                                        SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
+                                        String aktifId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+                                        boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
+                                        boolean molada = tercihler.getBoolean(MainActivity.ANAHTAR_MOLADA, false);
+                                        if (aktifId != null && !aktifId.trim().isEmpty() && gorevde && !molada) {
+                                            kuryeArkaPlanSinyaliGonder(tercihler, aktifId.trim());
+                                        }
+                                    } catch (Throwable ignored) {
+                                    }
+                                });
+                            }
                         }
                     }
 
@@ -452,15 +550,20 @@ public class DinleyiciServisi extends Service {
 
                     @Override
                     public void onProviderEnabled(String saglayici) {
+                        konumTakibiAktif = false;
+                        konumTakibiniBaslat();
                     }
 
                     @Override
                     public void onProviderDisabled(String saglayici) {
+                        konumTakibiAktif = false;
                     }
                 };
 
                 boolean gpsKayitli = false;
-                if (konumYoneticisi.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                boolean agKayitli = false;
+                boolean herhangiKayitli = false;
+                if (gpsAktif) {
                     Location sonGps = konumYoneticisi.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                     if (konumGecerliMi(sonGps) && (sonKonum == null || sonGps.getTime() > sonKonum.getTime())) {
                         sonKonum = sonGps;
@@ -473,9 +576,10 @@ public class DinleyiciServisi extends Service {
                         Looper.getMainLooper()
                     );
                     gpsKayitli = true;
+                    herhangiKayitli = true;
                 }
 
-                if (konumYoneticisi.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                if (agAktif) {
                     Location sonAg = konumYoneticisi.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
                     if (konumGecerliMi(sonAg) && (sonKonum == null || sonAg.getTime() > sonKonum.getTime())) {
                         sonKonum = sonAg;
@@ -487,7 +591,8 @@ public class DinleyiciServisi extends Service {
                         konumDinleyici,
                         Looper.getMainLooper()
                     );
-                    gpsKayitli = true;
+                    agKayitli = true;
+                    herhangiKayitli = true;
                 }
 
                 if (konumYoneticisi.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
@@ -502,13 +607,21 @@ public class DinleyiciServisi extends Service {
                         konumDinleyici,
                         Looper.getMainLooper()
                     );
-                    gpsKayitli = true;
+                    herhangiKayitli = true;
                 }
 
-                konumTakibiAktif = gpsKayitli;
-            } catch (SecurityException ignored) {
+                gpsKayitliMi = gpsKayitli;
+                agKayitliMi = agKayitli;
+                konumTakibiAktif = herhangiKayitli;
+            } catch (SecurityException hata) {
+                Log.w(LOG_ETIKETI, "Arka plan konum izni hatası: " + hata.getMessage());
+                gpsKayitliMi = false;
+                agKayitliMi = false;
                 konumTakibiAktif = false;
-            } catch (Exception ignored) {
+            } catch (Exception hata) {
+                Log.w(LOG_ETIKETI, "Konum takibi başlatma hatası: " + hata.getMessage());
+                gpsKayitliMi = false;
+                agKayitliMi = false;
                 konumTakibiAktif = false;
             }
         });
@@ -516,6 +629,8 @@ public class DinleyiciServisi extends Service {
 
     private void konumTakibiniDurdur() {
         konumTakibiAktif = false;
+        gpsKayitliMi = false;
+        agKayitliMi = false;
         anaIsParcacigi.post(() -> {
             if (konumYoneticisi != null && konumDinleyici != null) {
                 try {
@@ -648,6 +763,7 @@ public class DinleyiciServisi extends Service {
                 .put("guncellenme_tarihi", simdiIso)
                 .put("guncellenme_zamani", simdiIso);
 
+            boolean konumGonderildi = false;
             if (!molada) {
                 Location konum = guncelKonumGetir();
                 if (konumGecerliMi(konum)) {
@@ -658,13 +774,30 @@ public class DinleyiciServisi extends Service {
                     konumVeri.put("boylam", konum.getLongitude());
                     konumVeri.put("anlik_hiz_kmh", hizKmh);
                     konumVeri.put("dogruluk_m", dogrulukM);
+                    konumGonderildi = true;
                 }
             }
 
-            belgeKaydetIstegi("kurye_konumlari", kuryeId, konumVeri);
+            boolean kayitBasarili = belgeKaydetIstegi("kurye_konumlari", kuryeId, konumVeri);
+            String saatMetni = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+            if (!kayitBasarili) {
+                // Ağ hatası olursa bir sonraki 6 sn döngüsünde anında tekrar dene
+                sonKonumGonderimZamaniMs = 0L;
+                bildirimMetniniGuncelle(
+                    (kuryeAdi != null && !kuryeAdi.trim().isEmpty() ? kuryeAdi.trim() : "Kurye")
+                        + " • Bağlantı bekleniyor, tekrar deneniyor..."
+                );
+                return;
+            }
+
+            bildirimMetniniGuncelle(
+                (kuryeAdi != null && !kuryeAdi.trim().isEmpty() ? kuryeAdi.trim() : "Kurye")
+                    + (molada
+                        ? " • Molada (Çevrimiçi) • Sinyal: " + saatMetni
+                        : (konumGonderildi ? " • Arka plan GPS aktif • " + saatMetni : " • Sinyal: " + saatMetni))
+            );
 
             if (simdiMs - sonProfilSinyalZamaniMs >= 18000L) {
-                sonProfilSinyalZamaniMs = simdiMs;
                 JSONObject durumVeri = new JSONObject()
                     .put("id", kuryeId)
                     .put("kurye_id", kuryeId)
@@ -678,14 +811,19 @@ public class DinleyiciServisi extends Service {
                     .put("son_durum_zamani", simdiIso)
                     .put("son_sinyal_zamani", simdiIso)
                     .put("guncellenme_tarihi", simdiIso);
-                belgeKaydetIstegi("kullanicilar", kuryeId, durumVeri);
-                belgeKaydetIstegi("kuryeler", kuryeId, durumVeri);
+                boolean kOk = belgeKaydetIstegi("kullanicilar", kuryeId, durumVeri);
+                boolean rOk = belgeKaydetIstegi("kuryeler", kuryeId, durumVeri);
+                if (kOk || rOk) {
+                    sonProfilSinyalZamaniMs = simdiMs;
+                }
             }
-        } catch (Exception ignored) {
+        } catch (Exception hata) {
+            sonKonumGonderimZamaniMs = 0L;
+            Log.w(LOG_ETIKETI, "Arka plan sinyali hatası: " + hata.getMessage());
         }
     }
 
-    private void belgeKaydetIstegi(String koleksiyon, String belgeId, JSONObject veriObj) {
+    private boolean belgeKaydetIstegi(String koleksiyon, String belgeId, JSONObject veriObj) {
         HttpURLConnection baglanti = null;
         try {
             JSONObject govdeObj = new JSONObject()
@@ -698,16 +836,32 @@ public class DinleyiciServisi extends Service {
             baglanti = (HttpURLConnection) new URL(MARIADB_API_TABAN_URL + "?islem=belge_kaydet").openConnection();
             baglanti.setRequestMethod("POST");
             baglanti.setDoOutput(true);
-            baglanti.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            baglanti.setRequestProperty("X-Api-Key", phpApiAnahtari);
             baglanti.setConnectTimeout(6000);
             baglanti.setReadTimeout(6000);
+            baglanti.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            baglanti.setRequestProperty("X-Api-Key", phpApiAnahtari);
             try (OutputStream cikti = baglanti.getOutputStream()) {
                 cikti.write(govdeBayt);
                 cikti.flush();
             }
-            baglanti.getResponseCode();
-        } catch (Exception ignored) {
+            int kod = baglanti.getResponseCode();
+            InputStream akis = (kod >= 200 && kod < 300) ? baglanti.getInputStream() : baglanti.getErrorStream();
+            if (akis != null) {
+                try (BufferedReader okuyucu = new BufferedReader(new InputStreamReader(akis, StandardCharsets.UTF_8))) {
+                    while (okuyucu.readLine() != null) {
+                        // Bağlantı havuzunu temiz tutmak için yanıt akışını tüket
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            if (kod < 200 || kod >= 300) {
+                Log.w(LOG_ETIKETI, "belge_kaydet HTTP hatası (" + koleksiyon + "): " + kod);
+                return false;
+            }
+            return true;
+        } catch (Exception hata) {
+            Log.w(LOG_ETIKETI, "belge_kaydet ağ hatası (" + koleksiyon + "): " + hata.getMessage());
+            return false;
         } finally {
             if (baglanti != null) {
                 baglanti.disconnect();

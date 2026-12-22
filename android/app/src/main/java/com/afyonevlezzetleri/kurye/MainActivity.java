@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -14,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.Window;
@@ -21,6 +23,7 @@ import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -58,13 +61,19 @@ public class MainActivity extends Activity {
     private static final int IZIN_ISTEK_KODU = 1042;
     private static final int PIL_IZIN_ISTEK_KODU = 1043;
     private static final int TAM_EKRAN_IZIN_ISTEK_KODU = 1044;
+    private static final int ARKA_PLAN_KONUM_IZIN_KODU = 1045;
+    private static final int DOSYA_SECIM_ISTEK_KODU = 1046;
     private static final String UYGULAMA_YEREL_KONAK = "appassets.androidplatform.net";
     private static final String BASLANGIC_ADRESI = "https://appassets.androidplatform.net/index.html";
 
+    private static boolean arkaPlanKonumIzniIstendiBuOturum = false;
     private static boolean pilOptimizasyonuIstendiBuOturum = false;
     private static boolean tamEkranIzniIstendiBuOturum = false;
 
     private WebView webGorunumu;
+    private ValueCallback<Uri[]> dosyaSecimGeriBildirimi;
+    private Uri kameraFotoUri;
+    private File kameraFotoDosyasi;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -165,6 +174,107 @@ public class MainActivity extends Activity {
                     }
                 });
             }
+
+            @Override
+            public boolean onShowFileChooser(
+                WebView gorunum,
+                ValueCallback<Uri[]> dosyaYoluGeriBildirimi,
+                FileChooserParams dosyaSecimParametreleri
+            ) {
+                if (dosyaSecimGeriBildirimi != null) {
+                    dosyaSecimGeriBildirimi.onReceiveValue(null);
+                    dosyaSecimGeriBildirimi = null;
+                }
+                dosyaSecimGeriBildirimi = dosyaYoluGeriBildirimi;
+                kameraFotoUri = null;
+                kameraFotoDosyasi = null;
+
+                boolean gorselSecimi = false;
+                boolean sesSecimi = false;
+                String[] kabulTurleri = dosyaSecimParametreleri != null
+                    ? dosyaSecimParametreleri.getAcceptTypes()
+                    : null;
+
+                if (kabulTurleri != null) {
+                    for (String tur : kabulTurleri) {
+                        if (tur == null) continue;
+                        String kucuk = tur.trim().toLowerCase();
+                        if (kucuk.startsWith("image/") || kucuk.equals("*/*")) {
+                            gorselSecimi = true;
+                        }
+                        if (kucuk.startsWith("audio/")
+                            || kucuk.contains(".mp3")
+                            || kucuk.contains(".wav")
+                            || kucuk.contains(".ogg")) {
+                            sesSecimi = true;
+                        }
+                    }
+                } else {
+                    gorselSecimi = true;
+                }
+
+                Intent icerikIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                icerikIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                if (sesSecimi && !gorselSecimi) {
+                    icerikIntent.setType("audio/*");
+                } else if (gorselSecimi) {
+                    icerikIntent.setType("image/*");
+                } else {
+                    icerikIntent.setType("*/*");
+                }
+
+                List<Intent> ekstraIntentler = new ArrayList<>();
+                if (gorselSecimi && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    try {
+                        File geciciFoto = File.createTempFile("kurye_belge_", ".jpg", getCacheDir());
+                        Uri fotoUri = ApkDosyaSaglayici.uriOlustur(MainActivity.this, geciciFoto);
+                        Intent kameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                        kameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, fotoUri);
+                        kameraIntent.addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        );
+                        if (kameraIntent.resolveActivity(getPackageManager()) != null) {
+                            kameraFotoDosyasi = geciciFoto;
+                            kameraFotoUri = fotoUri;
+                            ekstraIntentler.add(kameraIntent);
+                        } else {
+                            geciciFoto.delete();
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                Intent seciciIntent = new Intent(Intent.ACTION_CHOOSER);
+                seciciIntent.putExtra(Intent.EXTRA_INTENT, icerikIntent);
+                seciciIntent.putExtra(
+                    Intent.EXTRA_TITLE,
+                    sesSecimi && !gorselSecimi ? "Ses Dosyası Seç" : "Belge Görseli Seç veya Çek"
+                );
+                if (!ekstraIntentler.isEmpty()) {
+                    seciciIntent.putExtra(
+                        Intent.EXTRA_INITIAL_INTENTS,
+                        ekstraIntentler.toArray(new Intent[0])
+                    );
+                }
+
+                try {
+                    startActivityForResult(seciciIntent, DOSYA_SECIM_ISTEK_KODU);
+                    return true;
+                } catch (Exception hata) {
+                    if (dosyaSecimGeriBildirimi != null) {
+                        dosyaSecimGeriBildirimi.onReceiveValue(null);
+                        dosyaSecimGeriBildirimi = null;
+                    }
+                    kameraFotoUri = null;
+                    kameraFotoDosyasi = null;
+                    Toast.makeText(
+                        MainActivity.this,
+                        "Dosya seçici açılamadı. Lütfen cihaz izinlerini kontrol edin.",
+                        Toast.LENGTH_LONG
+                    ).show();
+                    return false;
+                }
+            }
         });
 
         setContentView(webGorunumu);
@@ -189,6 +299,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         DinleyiciServisi.uygulamaOnPlanda = false;
+        servisDurumunuBildir(true);
         super.onPause();
     }
 
@@ -198,6 +309,15 @@ public class MainActivity extends Activity {
         if (!DinleyiciServisi.uygulamaOnPlanda) {
             servisDurumunuBildir(true);
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (!isChangingConfigurations()) {
+            DinleyiciServisi.uygulamaOnPlanda = false;
+            servisDurumunuBildir(true);
+        }
+        super.onDestroy();
     }
 
     private void servisDurumunuBildir(boolean arkaPlanda) {
@@ -283,7 +403,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int istekKodu, String[] izinler, int[] sonuclar) {
         super.onRequestPermissionsResult(istekKodu, izinler, sonuclar);
-        if (istekKodu == IZIN_ISTEK_KODU) {
+        if (istekKodu == IZIN_ISTEK_KODU || istekKodu == ARKA_PLAN_KONUM_IZIN_KODU) {
             SharedPreferences tercihler = getSharedPreferences(TERCIH_ADI, MODE_PRIVATE);
             String kuryeId = tercihler.getString(ANAHTAR_KURYE_ID, "");
             boolean gorevde = tercihler.getBoolean(ANAHTAR_GOREVDE, true);
@@ -306,13 +426,86 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int istekKodu, int sonucKodu, Intent veri) {
         super.onActivityResult(istekKodu, sonucKodu, veri);
+        if (istekKodu == DOSYA_SECIM_ISTEK_KODU) {
+            if (dosyaSecimGeriBildirimi == null) {
+                return;
+            }
+            Uri[] sonuclar = null;
+            try {
+                if (sonucKodu == Activity.RESULT_OK) {
+                    if (veri != null) {
+                        ClipData cokluVeri = veri.getClipData();
+                        String tekVeri = veri.getDataString();
+                        Uri tekUri = veri.getData();
+                        if (cokluVeri != null && cokluVeri.getItemCount() > 0) {
+                            sonuclar = new Uri[cokluVeri.getItemCount()];
+                            for (int i = 0; i < cokluVeri.getItemCount(); i++) {
+                                sonuclar[i] = cokluVeri.getItemAt(i).getUri();
+                            }
+                        } else if (tekVeri != null && !tekVeri.trim().isEmpty()) {
+                            sonuclar = new Uri[]{Uri.parse(tekVeri)};
+                        } else if (tekUri != null) {
+                            sonuclar = new Uri[]{tekUri};
+                        }
+                    }
+                    if ((sonuclar == null || sonuclar.length == 0)
+                        && kameraFotoUri != null
+                        && kameraFotoDosyasi != null
+                        && kameraFotoDosyasi.exists()
+                        && kameraFotoDosyasi.length() > 0) {
+                        sonuclar = new Uri[]{kameraFotoUri};
+                    }
+                }
+            } catch (Exception ignored) {
+                sonuclar = null;
+            } finally {
+                dosyaSecimGeriBildirimi.onReceiveValue(sonuclar);
+                dosyaSecimGeriBildirimi = null;
+                kameraFotoUri = null;
+                kameraFotoDosyasi = null;
+            }
+            return;
+        }
         if (istekKodu == PIL_IZIN_ISTEK_KODU) {
             siradakiSistemIzniniKontrolEt();
         }
     }
 
+    private boolean onPlanKonumIzniVarMi() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean arkaPlanKonumIzniGercektenVarMi() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return onPlanKonumIzniVarMi();
+        }
+        return checkSelfPermission("android.permission.ACCESS_BACKGROUND_LOCATION") == PackageManager.PERMISSION_GRANTED;
+    }
+
     @SuppressLint("BatteryLife")
     private void siradakiSistemIzniniKontrolEt() {
+        // Android 10+ kuralı: ACCESS_BACKGROUND_LOCATION ön plan konum izni alındıktan sonra AYRI istenmelidir.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            && onPlanKonumIzniVarMi()
+            && !arkaPlanKonumIzniGercektenVarMi()
+            && !arkaPlanKonumIzniIstendiBuOturum) {
+            arkaPlanKonumIzniIstendiBuOturum = true;
+            Toast.makeText(
+                this,
+                "Arka planda kesintisiz konum takibi için 'Her zaman izin ver' seçeneğini seçin.",
+                Toast.LENGTH_LONG
+            ).show();
+            try {
+                requestPermissions(
+                    new String[]{"android.permission.ACCESS_BACKGROUND_LOCATION"},
+                    ARKA_PLAN_KONUM_IZIN_KODU
+                );
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+
         if (!pilOptimizasyonuIstendiBuOturum) {
             PowerManager gucYonetimi = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (gucYonetimi != null && !gucYonetimi.isIgnoringBatteryOptimizations(getPackageName())) {
@@ -399,7 +592,36 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void konumIzniIste() {
-            aktivite.runOnUiThread(() -> aktivite.gerekliIzinleriIste());
+            aktivite.runOnUiThread(() -> {
+                arkaPlanKonumIzniIstendiBuOturum = false;
+                aktivite.gerekliIzinleriIste();
+            });
+        }
+
+        @JavascriptInterface
+        public boolean arkaPlanKonumIzniVarMi() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                return aktivite.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || aktivite.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            }
+            return aktivite.checkSelfPermission("android.permission.ACCESS_BACKGROUND_LOCATION") == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface
+        public void arkaPlanKonumIzniIste() {
+            aktivite.runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        Intent intent = new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + aktivite.getPackageName())
+                        );
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        aktivite.startActivity(intent);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
         }
 
         @JavascriptInterface

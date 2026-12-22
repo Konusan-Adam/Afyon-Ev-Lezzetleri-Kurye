@@ -238,7 +238,7 @@ export const KuryeBelgelerModali: React.FC<KuryeBelgelerModaliProps> = ({
           {belgeKartlari.map((belge) => (
             <label
               key={belge.id}
-              className={`flex flex-col items-center justify-center gap-2 p-3 rounded-2xl border text-center cursor-pointer transition-colors ${
+              className={`relative overflow-hidden flex flex-col items-center justify-center gap-2 p-3 rounded-2xl border text-center cursor-pointer transition-colors ${
                 belge.url
                   ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200'
                   : 'bg-[#110415] hover:bg-[#220C2A] border-[#4B1D55] text-purple-200'
@@ -248,18 +248,18 @@ export const KuryeBelgelerModali: React.FC<KuryeBelgelerModaliProps> = ({
                 <img
                   src={gorselUrlGuvenliYap(belge.url)}
                   alt={belge.etiket}
-                  className="w-full h-16 object-cover rounded-xl border border-emerald-500/35"
+                  className="w-full h-16 object-cover rounded-xl border border-emerald-500/35 pointer-events-none"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-xl bg-[#240B2C] border border-[#4B1D55] flex items-center justify-center text-amber-300">
+                <div className="w-10 h-10 rounded-xl bg-[#240B2C] border border-[#4B1D55] flex items-center justify-center text-amber-300 pointer-events-none">
                   <Upload className="w-4 h-4" />
                 </div>
               )}
-              <span className="text-[11px] font-bold leading-tight">
+              <span className="text-[11px] font-bold leading-tight pointer-events-none">
                 {yuklenenAlan === belge.id
                   ? 'Yükleniyor...'
                   : belge.url
-                  ? `${belge.etiket.split(' (')[0]} Yüklendi`
+                  ? `${belge.etiket.split(' (')[0]} Yüklendi (Değiştir)`
                   : belge.etiket}
               </span>
               <input
@@ -267,7 +267,7 @@ export const KuryeBelgelerModali: React.FC<KuryeBelgelerModaliProps> = ({
                 accept="image/*"
                 disabled={yuklenenAlan !== null}
                 onChange={(e) => belgeGorselYukle(e, belge.id)}
-                className="sr-only"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
             </label>
           ))}

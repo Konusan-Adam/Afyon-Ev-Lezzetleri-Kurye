@@ -13,7 +13,8 @@ public class BootReceiver extends BroadcastReceiver {
         if (intent == null || intent.getAction() == null) return;
         String eylem = intent.getAction();
         if (!Intent.ACTION_BOOT_COMPLETED.equals(eylem)
-            && !"android.intent.action.QUICKBOOT_POWERON".equals(eylem)) {
+            && !"android.intent.action.QUICKBOOT_POWERON".equals(eylem)
+            && !DinleyiciServisi.EYLEM_SERVIS_YENIDEN_BASLAT.equals(eylem)) {
             return;
         }
 
@@ -25,10 +26,18 @@ public class BootReceiver extends BroadcastReceiver {
         }
 
         Intent servisIntent = new Intent(baglam, DinleyiciServisi.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            baglam.startForegroundService(servisIntent);
-        } else {
-            baglam.startService(servisIntent);
+        servisIntent.setAction(DinleyiciServisi.EYLEM_OTURUM_GUNCELLENDI);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                baglam.startForegroundService(servisIntent);
+            } else {
+                baglam.startService(servisIntent);
+            }
+        } catch (Exception ignored) {
+            try {
+                baglam.startService(servisIntent);
+            } catch (Exception ignored2) {
+            }
         }
     }
 }

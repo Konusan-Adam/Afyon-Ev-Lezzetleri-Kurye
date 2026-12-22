@@ -42,8 +42,111 @@ export function gorselUrlGuvenliYap(url?: string): string {
   return temizUrl;
 }
 
+function tuvaldenGorselUret(
+  resim: HTMLImageElement,
+  maxBoyut: number,
+  kalite: number,
+  klasor: GorselKlasorTipi
+): Promise<{ blob: Blob; veriUrl: string; dosyaAdi: string } | null> {
+  return new Promise((resolve) => {
+    let genislik = resim.naturalWidth || resim.width;
+    let yukseklik = resim.naturalHeight || resim.height;
+    if (!genislik || !yukseklik) {
+      resolve(null);
+      return;
+    }
+
+    if (genislik > maxBoyut || yukseklik > maxBoyut) {
+      if (genislik > yukseklik) {
+        yukseklik = Math.max(1, Math.round((yukseklik * maxBoyut) / genislik));
+        genislik = maxBoyut;
+      } else {
+        genislik = Math.max(1, Math.round((genislik * maxBoyut) / yukseklik));
+        yukseklik = maxBoyut;
+      }
+    }
+
+    const tuval = document.createElement('canvas');
+    tuval.width = genislik;
+    tuval.height = yukseklik;
+    const ctx = tuval.getContext('2d');
+    if (!ctx) {
+      resolve(null);
+      return;
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(resim, 0, 0, genislik, yukseklik);
+
+    const webpUrl = tuval.toDataURL('image/webp', kalite);
+    const webpDestekli = webpUrl.startsWith('data:image/webp');
+    const mimeTuru = webpDestekli ? 'image/webp' : 'image/jpeg';
+    const uzanti = webpDestekli ? 'webp' : 'jpg';
+    const veriUrl = webpDestekli ? webpUrl : tuval.toDataURL('image/jpeg', kalite);
+    const optimizeDosyaAdi = `afyon_${klasor}_${Date.now()}.${uzanti}`;
+
+    tuval.toBlob(
+      (blob) => {
+        if (blob) {
+          resolve({ blob, veriUrl, dosyaAdi: optimizeDosyaAdi });
+        } else {
+          resolve(null);
+        }
+      },
+      mimeTuru,
+      kalite
+    );
+  });
+}
+
+async function resmiYukleVeOptimizeEt(
+  dosya: File,
+  klasor: GorselKlasorTipi
+): Promise<{ blob: Blob; veriUrl: string; dosyaAdi: string } | null> {
+  const nesneUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(dosya) : '';
+
+  const resimAc = (kaynak: string) =>
+    new Promise<HTMLImageElement | null>((resolve) => {
+      const resim = new Image();
+      resim.onload = () => resolve(resim);
+      resim.onerror = () => resolve(null);
+      resim.src = kaynak;
+    });
+
+  try {
+    let resim: HTMLImageElement | null = nesneUrl ? await resimAc(nesneUrl) : null;
+    if (!resim) {
+      const dataUrl = await new Promise<string | null>((resolve) => {
+        const okuyucu = new FileReader();
+        okuyucu.onload = (e) => resolve((e.target?.result as string) || null);
+        okuyucu.onerror = () => resolve(null);
+        okuyucu.readAsDataURL(dosya);
+      });
+      if (dataUrl) {
+        resim = await resimAc(dataUrl);
+      }
+    }
+    if (!resim) return null;
+
+    const ilkMax = klasor === 'afisler' ? 1200 : 800;
+    let sonuc = await tuvaldenGorselUret(resim, ilkMax, 0.78, klasor);
+    if (sonuc && sonuc.veriUrl.length > 180000) {
+      const kucukSonuc = await tuvaldenGorselUret(resim, 600, 0.65, klasor);
+      if (kucukSonuc) {
+        sonuc = kucukSonuc;
+      }
+    }
+    return sonuc;
+  } finally {
+    if (nesneUrl && URL.revokeObjectURL) {
+      URL.revokeObjectURL(nesneUrl);
+    }
+  }
+}
+
 /**
- * Görseli istemci tarafında WebP formatına dönüştürüp doğrudan cPanel sunucusuna aktarır.
+ * Görseli istemci tarafında optimize edip doğrudan cPanel sunucusuna aktarır.
  */
 export async function sunucuyaGorselYukle(
   dosya: File,
@@ -53,71 +156,14 @@ export async function sunucuyaGorselYukle(
     return { basarili: false, hata: 'Lütfen geçerli bir görsel dosyası seçin (PNG, JPG, WEBP).' };
   }
 
-  // 1. Görseli optimize et (Canvas -> WebP Blob & Base64)
-  const optimizasyonSonucu = await new Promise<{ blob: Blob; veriUrl: string; dosyaAdi: string } | null>((resolve) => {
-    const okuyucu = new FileReader();
-    okuyucu.onload = (e) => {
-      const hamVeri = e.target?.result as string;
-      const resim = new Image();
-
-      resim.onload = () => {
-        const maxBoyut = klasor === 'afisler' ? 1200 : 800;
-        let genislik = resim.width;
-        let yukseklik = resim.height;
-
-        if (genislik > maxBoyut || yukseklik > maxBoyut) {
-          if (genislik > yukseklik) {
-            yukseklik = Math.round((yukseklik * maxBoyut) / genislik);
-            genislik = maxBoyut;
-          } else {
-            genislik = Math.round((genislik * maxBoyut) / yukseklik);
-            yukseklik = maxBoyut;
-          }
-        }
-
-        const tuval = document.createElement('canvas');
-        tuval.width = genislik;
-        tuval.height = yukseklik;
-        const ctx = tuval.getContext('2d');
-
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(resim, 0, 0, genislik, yukseklik);
-
-        const optimizeDosyaAdi = `afyon_${klasor}_${Date.now()}.webp`;
-        const veriUrl = tuval.toDataURL('image/webp', 0.85);
-
-        tuval.toBlob(
-          (blob) => {
-            if (blob) {
-              resolve({ blob, veriUrl, dosyaAdi: optimizeDosyaAdi });
-            } else {
-              resolve(null);
-            }
-          },
-          'image/webp',
-          0.85
-        );
-      };
-
-      resim.onerror = () => resolve(null);
-      resim.src = hamVeri;
-    };
-
-    okuyucu.onerror = () => resolve(null);
-    okuyucu.readAsDataURL(dosya);
-  });
-
+  const optimizasyonSonucu = await resmiYukleVeOptimizeEt(dosya, klasor);
   const yuklenecekDosya = optimizasyonSonucu?.blob || dosya;
-  const nihaiDosyaAdi = optimizasyonSonucu?.dosyaAdi || `afyon_${klasor}_${Date.now()}_${dosya.name}`;
+  const nihaiDosyaAdi = optimizasyonSonucu?.dosyaAdi || `afyon_${klasor}_${Date.now()}_${dosya.name || 'belge.jpg'}`;
   const base64Verisi = optimizasyonSonucu?.veriUrl;
 
-  // 1. ÖNCELİK: Doğrudan DirectAdmin cPanel sunucusuna POST (CORS & WebP uyumlu)
+  // 1. ÖNCELİK: Doğrudan sunucuya POST (15 saniye zaman aşımı korumalı)
+  const kontrolcu = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const zamanlayici = kontrolcu ? setTimeout(() => kontrolcu.abort(), 15000) : null;
   try {
     const formVerisi = new FormData();
     formVerisi.append('dosya', yuklenecekDosya, nihaiDosyaAdi);
@@ -126,6 +172,7 @@ export async function sunucuyaGorselYukle(
     const dogrudanYanit = await fetch('https://yedek.pazarafyon.com.tr/yukle.php', {
       method: 'POST',
       body: formVerisi,
+      ...(kontrolcu ? { signal: kontrolcu.signal } : {})
     });
 
     if (dogrudanYanit.ok) {
@@ -141,11 +188,18 @@ export async function sunucuyaGorselYukle(
       }
     }
   } catch (dogrudanHata) {
-    console.warn('Doğrudan DirectAdmin yüklemesi başarısız, yerel köprü deneniyor:', dogrudanHata);
+    console.warn('Doğrudan sunucu yüklemesi başarısız, yedek deneniyor:', dogrudanHata);
+  } finally {
+    if (zamanlayici) clearTimeout(zamanlayici);
   }
 
-  // 2. YÖNTEM: Yerel Express Köprüsü (/api/gorsel-yukle) (Geliştirme ortamı için)
-  if (base64Verisi) {
+  // 2. YÖNTEM: Yerel Express Köprüsü (/api/gorsel-yukle) — APK içinde yerel sunucu olmadığından atlanır
+  const androidApkIcinde =
+    typeof window !== 'undefined' &&
+    (Boolean((window as any).AfyonKuryeAndroid) ||
+      window.location?.hostname === 'appassets.androidplatform.net');
+
+  if (base64Verisi && !androidApkIcinde) {
     try {
       const kopruYaniti = await fetch('/api/gorsel-yukle', {
         method: 'POST',
@@ -174,7 +228,7 @@ export async function sunucuyaGorselYukle(
     }
   }
 
-  // 3. KUSURSUZ YEDEK: Sunucuya ulaşılamazsa anında optimize edilmiş Base64 WebP kullan
+  // 3. YEDEK: Sunucuya ulaşılamazsa sıkıştırılmış Base64 veri URL'si kullan
   if (base64Verisi) {
     return {
       basarili: true,
@@ -186,6 +240,6 @@ export async function sunucuyaGorselYukle(
 
   return {
     basarili: false,
-    hata: 'Görsel işlenemedi. Lütfen geçerli bir resim dosyası seçin.',
+    hata: 'Görsel işlenemedi. Lütfen geçerli bir resim dosyası seçin (PNG, JPG, WEBP).',
   };
 }

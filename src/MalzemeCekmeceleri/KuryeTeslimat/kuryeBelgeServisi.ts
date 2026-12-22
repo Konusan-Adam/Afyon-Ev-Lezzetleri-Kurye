@@ -1,5 +1,8 @@
 import { Kullanici } from '@/src/veritabani/VeriTipleri';
-import { mariaDbBelgeKaydet } from '@/src/veritabani/MariaDbIstemcisi';
+import {
+  mariaDbBelgeKaydet,
+  sonMariaDbBaglantiHatasiGetir
+} from '@/src/veritabani/MariaDbIstemcisi';
 import { patronBildirimiEkle } from '@/src/MalzemeCekmeceleri/PatronBildirimServisi';
 import {
   kuryeHesabiAktifMi,
@@ -116,7 +119,15 @@ export async function kuryeBelgeBilgileriniKaydet(
   };
 
   try {
-    await mariaDbBelgeKaydet('kullanicilar', temizId, guncelAlanlar, true);
+    const kayitBasarili = await mariaDbBelgeKaydet('kullanicilar', temizId, guncelAlanlar, true);
+    if (!kayitBasarili) {
+      return {
+        basarili: false,
+        mesaj:
+          sonMariaDbBaglantiHatasiGetir() ||
+          'Belgeler sunucuya kaydedilemedi. Lütfen internet bağlantınızı kontrol edip tekrar deneyiniz.'
+      };
+    }
   } catch (hata) {
     console.warn('Kurye belge güncelleme (kullanicilar) hatası:', hata);
     return {

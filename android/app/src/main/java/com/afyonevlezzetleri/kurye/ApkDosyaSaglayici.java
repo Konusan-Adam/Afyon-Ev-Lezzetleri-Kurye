@@ -85,13 +85,27 @@ public class ApkDosyaSaglayici extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        String ad = uri != null && uri.getLastPathSegment() != null
+            ? uri.getLastPathSegment().toLowerCase()
+            : "";
+        if (ad.endsWith(".jpg") || ad.endsWith(".jpeg")) {
+            return "image/jpeg";
+        }
         return "application/vnd.android.package-archive";
     }
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mod) throws FileNotFoundException {
         File dosya = guvenliDosyaCoz(uri);
-        return ParcelFileDescriptor.open(dosya, ParcelFileDescriptor.MODE_READ_ONLY);
+        int acmaModu = ParcelFileDescriptor.MODE_READ_ONLY;
+        if (mod != null && dosya.getName().startsWith("kurye_belge_")) {
+            try {
+                acmaModu = ParcelFileDescriptor.parseMode(mod);
+            } catch (Exception ignored) {
+                acmaModu = ParcelFileDescriptor.MODE_READ_WRITE;
+            }
+        }
+        return ParcelFileDescriptor.open(dosya, acmaModu);
     }
 
     @Override
