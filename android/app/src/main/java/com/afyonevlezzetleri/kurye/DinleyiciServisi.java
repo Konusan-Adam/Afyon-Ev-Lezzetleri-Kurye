@@ -357,7 +357,7 @@ public class DinleyiciServisi extends Service {
         return kurucu
             .setContentTitle("Afyon Kurye")
             .setContentText(sonGorevBildirimMetni)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(android.R.drawable.ic_popup_sync)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setDefaults(0)
