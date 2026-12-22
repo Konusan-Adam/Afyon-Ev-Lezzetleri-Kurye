@@ -65,6 +65,7 @@ export const kuryeZiliCal = (
     zorlaNative?: boolean;
     sesTestiMi?: boolean;
     bildirimGosterme?: boolean;
+    titresimVer?: boolean;
   }
 ) => {
   const bildirimBaslik = baslik || 'Yeni Paket Dağıtıma Hazır!';
@@ -90,7 +91,11 @@ export const kuryeZiliCal = (
       if (!calindi) {
         yedekKornaCal(ayar.sesSeviyesi);
       }
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      if (
+        ozelSecenek?.titresimVer !== false &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.vibrate === 'function'
+      ) {
         try {
           navigator.vibrate([300, 120, 300]);
         } catch {

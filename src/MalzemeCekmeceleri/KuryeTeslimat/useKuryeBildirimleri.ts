@@ -41,7 +41,8 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
     tekrarZiliRef.current = setInterval(() => {
       kuryeZiliCal(
         'Bekleyen Paket Var! 🛵',
-        `#${kod} nolu paket mutfakta hazır, teslim alınmayı bekliyor.`
+        `#${kod} nolu paket mutfakta hazır, teslim alınmayı bekliyor.`,
+        { titresimVer: false }
       );
     }, 15000);
   };

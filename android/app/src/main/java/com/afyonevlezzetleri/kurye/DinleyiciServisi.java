@@ -74,7 +74,8 @@ public class DinleyiciServisi extends Service {
     private static final String MARIADB_API_TABAN_URL = "https://api.afyonevlezzetleri.com.tr/api.php";
     private static final String VARSAYILAN_PHP_API_ANAHTARI = "5v2rJMA9-afyonevlezzetleri-5v2rJMA9";
 
-    private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
+    private static final String ESKI_GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
+    private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali_sessiz_v2";
     private static final String ALARM_KANAL_ID = "afyon_kurye_siparis_alarmi";
     private static final int ON_PLAN_BILDIRIM_ID = 3001;
     private static final int ALARM_BILDIRIM_ID = 3002;
@@ -97,6 +98,7 @@ public class DinleyiciServisi extends Service {
     private final Handler anaIsParcacigi = new Handler(Looper.getMainLooper());
     private MediaPlayer aktifCalar;
     private String phpApiAnahtari = VARSAYILAN_PHP_API_ANAHTARI;
+    private volatile String sonGorevBildirimMetni = "";
 
     @Override
     public void onCreate() {
@@ -146,10 +148,15 @@ public class DinleyiciServisi extends Service {
     }
 
     private void bildirimMetniniGuncelle(String icerikMetni) {
+        String temizMetin = icerikMetni != null ? icerikMetni : "";
+        if (temizMetin.equals(sonGorevBildirimMetni)) {
+            return;
+        }
+        sonGorevBildirimMetni = temizMetin;
         try {
             NotificationManager bildirimYoneticisi = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (bildirimYoneticisi != null) {
-                bildirimYoneticisi.notify(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur(icerikMetni));
+                bildirimYoneticisi.notify(ON_PLAN_BILDIRIM_ID, gorevBildirimiOlustur(temizMetin));
             }
         } catch (Exception ignored) {
         }
@@ -302,12 +309,22 @@ public class DinleyiciServisi extends Service {
         NotificationManager yonetici = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (yonetici == null) return;
 
+        try {
+            yonetici.deleteNotificationChannel(ESKI_GOREV_KANAL_ID);
+        } catch (Exception ignored) {
+        }
+
         NotificationChannel gorevKanali = new NotificationChannel(
             GOREV_KANAL_ID,
             "Kurye Görev Takibi",
             NotificationManager.IMPORTANCE_LOW
         );
         gorevKanali.setDescription("Kurye arka plan dinleme servisi durumu");
+        gorevKanali.enableVibration(false);
+        gorevKanali.setVibrationPattern(null);
+        gorevKanali.setSound(null, null);
+        gorevKanali.enableLights(false);
+        gorevKanali.setShowBadge(false);
         yonetici.createNotificationChannel(gorevKanali);
 
         NotificationChannel alarmKanali = new NotificationChannel(
@@ -324,6 +341,7 @@ public class DinleyiciServisi extends Service {
     }
 
     private Notification gorevBildirimiOlustur(String icerikMetni) {
+        sonGorevBildirimMetni = icerikMetni != null ? icerikMetni : "";
         Intent acilisIntent = new Intent(this, MainActivity.class);
         PendingIntent bekleyenIntent = PendingIntent.getActivity(
             this,
@@ -338,9 +356,11 @@ public class DinleyiciServisi extends Service {
 
         return kurucu
             .setContentTitle("Afyon Kurye")
-            .setContentText(icerikMetni)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentText(sonGorevBildirimMetni)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setDefaults(0)
             .setContentIntent(bekleyenIntent)
             .build();
     }
@@ -794,7 +814,6 @@ public class DinleyiciServisi extends Service {
             }
 
             boolean kayitBasarili = belgeKaydetIstegi("kurye_konumlari", kuryeId, konumVeri);
-            String saatMetni = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
             if (!kayitBasarili) {
                 // Ağ hatası olursa bir sonraki 6 sn döngüsünde anında tekrar dene
                 sonKonumGonderimZamaniMs = 0L;
@@ -808,8 +827,8 @@ public class DinleyiciServisi extends Service {
             bildirimMetniniGuncelle(
                 (kuryeAdi != null && !kuryeAdi.trim().isEmpty() ? kuryeAdi.trim() : "Kurye")
                     + (molada
-                        ? " • Molada (Çevrimiçi) • Sinyal: " + saatMetni
-                        : (konumGonderildi ? " • Arka plan GPS aktif • " + saatMetni : " • Sinyal: " + saatMetni))
+                        ? " • Molada (Çevrimiçi)"
+                        : (konumGonderildi ? " • Arka plan GPS aktif" : " • Çevrimiçi takip aktif"))
             );
 
             if (simdiMs - sonProfilSinyalZamaniMs >= 18000L) {
