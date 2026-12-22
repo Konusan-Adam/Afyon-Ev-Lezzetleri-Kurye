@@ -492,10 +492,14 @@ export const KuryePaneli: React.FC = () => {
       <header className="sticky top-0 z-30 bg-[#140519]/95 backdrop-blur-md border-b border-[#3E1646] px-3 sm:px-4 py-2.5">
         <div className="anasayfa-genislik flex items-center justify-between gap-2">
           
-          {/* Sol: Kurye İkonu + İsim & Tek Satır Durum */}
+          {/* Sol: Yuvarlak Uygulama Logosu + İsim & Tek Satır Durum */}
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="flex w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-[#6D237A] items-center justify-center text-white shadow-md shrink-0">
-              <Bike className="w-4 h-4 text-white" />
+            <div className="w-10 h-10 rounded-full overflow-hidden shadow-md shrink-0">
+              <img
+                src="/logo.png"
+                alt="Afyon Ev Lezzetleri"
+                className="w-full h-full object-cover rounded-full"
+              />
             </div>
 
             <div className="min-w-0 flex-1">

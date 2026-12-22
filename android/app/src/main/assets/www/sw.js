@@ -1,9 +1,10 @@
 /* Afyon Ev Lezzetleri Kurye — Service Worker */
-const ONBELLEK_ADI = 'afyon-kurye-kabuk-v1';
+const ONBELLEK_ADI = 'afyon-kurye-kabuk-v2';
 const STATIK_VARLIKLAR = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/logo.png',
   '/favicon.png',
   '/apple-touch-icon.png',
   '/pwa-192x192.png',

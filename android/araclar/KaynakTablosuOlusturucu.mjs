@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 
 const YOGUNLUKLAR = [
@@ -7,6 +9,60 @@ const YOGUNLUKLAR = [
   { ad: 'xxhdpi', boyut: 144, dpi: 480 },
   { ad: 'xxxhdpi', boyut: 192, dpi: 640 }
 ];
+
+const ANA_LOGO_YOLU = path.resolve(
+  import.meta.dirname,
+  '..',
+  '..',
+  'public',
+  'assets',
+  'aistudio',
+  'image_48081a60_bc73ebae.jpg'
+);
+const LOGO_ARKAPLAN = { r: 54, g: 21, b: 64, alpha: 1 };
+
+async function yuvarlakIkonUret(kaynakTampon, boyut) {
+  const icBoyut = Math.max(16, Math.round(boyut * 0.9));
+  const bosluk = Math.floor((boyut - icBoyut) / 2);
+
+  const olcekli = await sharp(kaynakTampon)
+    .resize(icBoyut, icBoyut, { fit: 'cover' })
+    .png()
+    .toBuffer();
+
+  const tuval = await sharp({
+    create: {
+      width: boyut,
+      height: boyut,
+      channels: 4,
+      background: LOGO_ARKAPLAN
+    }
+  })
+    .composite([{ input: olcekli, left: bosluk, top: bosluk }])
+    .png()
+    .toBuffer();
+
+  const daireMaske = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${boyut}" height="${boyut}">
+      <circle cx="${boyut / 2}" cy="${boyut / 2}" r="${boyut / 2}" fill="#ffffff"/>
+    </svg>`
+  );
+
+  const kenarlikKalinlik = Math.max(1.5, boyut * 0.025);
+  const altinHalka = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${boyut}" height="${boyut}">
+      <circle cx="${boyut / 2}" cy="${boyut / 2}" r="${boyut / 2 - kenarlikKalinlik / 2}" fill="none" stroke="#D99B26" stroke-width="${kenarlikKalinlik}"/>
+    </svg>`
+  );
+
+  return sharp(tuval)
+    .composite([
+      { input: daireMaske, blend: 'dest-in' },
+      { input: altinHalka, blend: 'over' }
+    ])
+    .png()
+    .toBuffer();
+}
 
 function dortBaytaHizala(uzunluk) {
   return (uzunluk + 3) & ~3;
@@ -112,34 +168,15 @@ function tipVeriBlokuOlustur(tipId, dpi, kayitlar) {
   return tampon;
 }
 
-function ikonSvgMetni(boyut, yuvarlakMi) {
-  const koseYaricapi = yuvarlakMi ? Math.round(boyut / 2) : Math.round(boyut * 0.22);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${boyut}" height="${boyut}" viewBox="0 0 192 192">
-    <defs>
-      <linearGradient id="morZemin" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#3E1646"/>
-        <stop offset="100%" stop-color="#140519"/>
-      </linearGradient>
-      <linearGradient id="altinVurgu" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#FBBF24"/>
-        <stop offset="100%" stop-color="#D97706"/>
-      </linearGradient>
-    </defs>
-    <rect width="192" height="192" rx="${Math.round((koseYaricapi / boyut) * 192)}" fill="url(#morZemin)"/>
-    <rect x="10" y="10" width="172" height="172" rx="${Math.max(12, Math.round((koseYaricapi / boyut) * 192) - 8)}" fill="none" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="4"/>
-    <circle cx="96" cy="72" r="34" fill="url(#altinVurgu)" fill-opacity="0.18" stroke="#FBBF24" stroke-width="4"/>
-    <path d="M74 84 L96 52 L118 84" fill="none" stroke="#FBBF24" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M84 74 H108" stroke="#10B981" stroke-width="6" stroke-linecap="round"/>
-    <text x="96" y="138" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="24" fill="#FFFFFF" letter-spacing="1.5">AFYON</text>
-    <text x="96" y="160" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="16" fill="#FBBF24" letter-spacing="2">KURYE</text>
-  </svg>`;
-}
-
 export async function ikonVeKaynakTablosuOlustur({
   paketKimligi = 'com.afyonevlezzetleri.kurye',
   uygulamaAdi = 'Afyon Kurye',
   zilDosyalari = []
 }) {
+  if (!fs.existsSync(ANA_LOGO_YOLU)) {
+    throw new Error(`Uygulama logosu bulunamadı: ${ANA_LOGO_YOLU}`);
+  }
+  const anaLogoTampon = fs.readFileSync(ANA_LOGO_YOLU);
   const ikonDosyalari = [];
   const genelMetinler = [];
 
@@ -147,15 +184,14 @@ export async function ikonVeKaynakTablosuOlustur({
     const normalYol = `res/mipmap-${y.ad}-v4/ic_launcher.png`;
     const yuvarlakYol = `res/mipmap-${y.ad}-v4/ic_launcher_round.png`;
 
-    const normalPng = await sharp(Buffer.from(ikonSvgMetni(y.boyut, false))).png().toBuffer();
-    const yuvarlakPng = await sharp(Buffer.from(ikonSvgMetni(y.boyut, true))).png().toBuffer();
+    const yuvarlakPng = await yuvarlakIkonUret(anaLogoTampon, y.boyut);
 
     ikonDosyalari.push({
       yol: normalYol,
       dpi: y.dpi,
       tip: 'normal',
       metinIndeksi: genelMetinler.length,
-      veri: normalPng
+      veri: yuvarlakPng
     });
     genelMetinler.push(normalYol);
 
