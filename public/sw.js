@@ -1,5 +1,5 @@
 /* Afyon Ev Lezzetleri Kurye — Service Worker */
-const ONBELLEK_ADI = 'afyon-kurye-kabuk-v2';
+const ONBELLEK_ADI = 'afyon-kurye-kabuk-v3';
 const STATIK_VARLIKLAR = [
   '/',
   '/index.html',

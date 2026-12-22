@@ -19,47 +19,9 @@ const ANA_LOGO_YOLU = path.resolve(
   'aistudio',
   'image_48081a60_bc73ebae.jpg'
 );
-const LOGO_ARKAPLAN = { r: 54, g: 21, b: 64, alpha: 1 };
-
-async function yuvarlakIkonUret(kaynakTampon, boyut) {
-  const icBoyut = Math.max(16, Math.round(boyut * 0.9));
-  const bosluk = Math.floor((boyut - icBoyut) / 2);
-
-  const olcekli = await sharp(kaynakTampon)
-    .resize(icBoyut, icBoyut, { fit: 'cover' })
-    .png()
-    .toBuffer();
-
-  const tuval = await sharp({
-    create: {
-      width: boyut,
-      height: boyut,
-      channels: 4,
-      background: LOGO_ARKAPLAN
-    }
-  })
-    .composite([{ input: olcekli, left: bosluk, top: bosluk }])
-    .png()
-    .toBuffer();
-
-  const daireMaske = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${boyut}" height="${boyut}">
-      <circle cx="${boyut / 2}" cy="${boyut / 2}" r="${boyut / 2}" fill="#ffffff"/>
-    </svg>`
-  );
-
-  const kenarlikKalinlik = Math.max(1.5, boyut * 0.025);
-  const altinHalka = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${boyut}" height="${boyut}">
-      <circle cx="${boyut / 2}" cy="${boyut / 2}" r="${boyut / 2 - kenarlikKalinlik / 2}" fill="none" stroke="#D99B26" stroke-width="${kenarlikKalinlik}"/>
-    </svg>`
-  );
-
-  return sharp(tuval)
-    .composite([
-      { input: daireMaske, blend: 'dest-in' },
-      { input: altinHalka, blend: 'over' }
-    ])
+async function ikonOlustur(kaynakTampon, boyut) {
+  return sharp(kaynakTampon)
+    .resize(boyut, boyut, { fit: 'cover' })
     .png()
     .toBuffer();
 }
@@ -184,14 +146,14 @@ export async function ikonVeKaynakTablosuOlustur({
     const normalYol = `res/mipmap-${y.ad}-v4/ic_launcher.png`;
     const yuvarlakYol = `res/mipmap-${y.ad}-v4/ic_launcher_round.png`;
 
-    const yuvarlakPng = await yuvarlakIkonUret(anaLogoTampon, y.boyut);
+    const ikonPng = await ikonOlustur(anaLogoTampon, y.boyut);
 
     ikonDosyalari.push({
       yol: normalYol,
       dpi: y.dpi,
       tip: 'normal',
       metinIndeksi: genelMetinler.length,
-      veri: yuvarlakPng
+      veri: ikonPng
     });
     genelMetinler.push(normalYol);
 
@@ -200,7 +162,7 @@ export async function ikonVeKaynakTablosuOlustur({
       dpi: y.dpi,
       tip: 'yuvarlak',
       metinIndeksi: genelMetinler.length,
-      veri: yuvarlakPng
+      veri: ikonPng
     });
     genelMetinler.push(yuvarlakYol);
   }

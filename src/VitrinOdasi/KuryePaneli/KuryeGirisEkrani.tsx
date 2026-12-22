@@ -403,11 +403,11 @@ export const KuryeGirisEkrani: React.FC = () => {
       <div className="w-full max-w-lg bg-[#180A1F] border border-[#4B1D55] rounded-3xl shadow-2xl shadow-black/80 overflow-hidden">
         {/* Üst Kurumsal Başlık */}
         <div className="bg-gradient-to-r from-[#2D0E36] via-[#41154E] to-[#240B2C] border-b border-[#4B1D55] px-5 py-6 flex flex-col items-center justify-center text-center gap-3">
-          <div className="w-20 h-20 rounded-full shadow-lg shrink-0 flex items-center justify-center overflow-hidden">
+          <div className="w-20 h-20 rounded-2xl shadow-lg shrink-0 flex items-center justify-center overflow-hidden">
             <img
               src="/logo.png"
               alt="Afyon Ev Lezzetleri"
-              className="w-full h-full object-cover rounded-full"
+              className="w-full h-full object-cover"
             />
           </div>
           <div className="space-y-0.5">
