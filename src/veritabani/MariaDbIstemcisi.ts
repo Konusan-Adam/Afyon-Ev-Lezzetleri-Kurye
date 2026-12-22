@@ -6,7 +6,7 @@ export const CANLI_POLLING_MS = 3500;
 const VARSAYILAN_POLLING_MS = 4000;
 const MIN_POLLING_MS = 2000;
 const MAKS_POLLING_MS = 30000;
-const API_ZAMAN_ASIMI_MS = 12000;
+const API_ZAMAN_ASIMI_MS = 25000;
 const HATA_LOG_ARALIGI_MS = 30000;
 
 let sonBaglantiHatasi = '';
@@ -164,7 +164,11 @@ async function getIstek<T = any>(
     }
   }
   const kontrolcu = new AbortController();
-  const zamanlayici = setTimeout(() => kontrolcu.abort(), API_ZAMAN_ASIMI_MS);
+  let zamanAsimiOldu = false;
+  const zamanlayici = setTimeout(() => {
+    zamanAsimiOldu = true;
+    kontrolcu.abort();
+  }, API_ZAMAN_ASIMI_MS);
 
   try {
     const yanit = await fetch(`${MARIADB_API_TABAN_URL}?${query.toString()}`, {
@@ -184,9 +188,12 @@ async function getIstek<T = any>(
       baglantiDurumuYayinla(true);
     }
     return veri;
-  } catch (hata) {
-    apiHatasiLogla(`GET:${params.islem}`, `PHP API GET (${params.islem}) hatası`, hata);
-    baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
+  } catch (hata: any) {
+    const iptalEdildi = zamanAsimiOldu || hata?.name === 'AbortError';
+    if (!iptalEdildi) {
+      apiHatasiLogla(`GET:${params.islem}`, `PHP API GET (${params.islem}) hatası`, hata);
+      baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
+    }
     return null;
   } finally {
     clearTimeout(zamanlayici);
@@ -200,7 +207,11 @@ async function postIstek<T = any>(
   keepalive: boolean = false
 ): Promise<T | null> {
   const kontrolcu = new AbortController();
-  const zamanlayici = setTimeout(() => kontrolcu.abort(), API_ZAMAN_ASIMI_MS);
+  let zamanAsimiOldu = false;
+  const zamanlayici = setTimeout(() => {
+    zamanAsimiOldu = true;
+    kontrolcu.abort();
+  }, API_ZAMAN_ASIMI_MS);
 
   try {
     const yanit = await fetch(`${MARIADB_API_TABAN_URL}?islem=${encodeURIComponent(islem)}`, {
@@ -221,9 +232,12 @@ async function postIstek<T = any>(
       baglantiDurumuYayinla(true);
     }
     return veri;
-  } catch (hata) {
-    apiHatasiLogla(`POST:${islem}`, `PHP API POST (${islem}) hatası`, hata);
-    baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
+  } catch (hata: any) {
+    const iptalEdildi = zamanAsimiOldu || hata?.name === 'AbortError';
+    if (!iptalEdildi) {
+      apiHatasiLogla(`POST:${islem}`, `PHP API POST (${islem}) hatası`, hata);
+      baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
+    }
     return null;
   } finally {
     clearTimeout(zamanlayici);
