@@ -249,6 +249,7 @@ export interface KuryeAyarlari {
   gece_vardiyasi_primi: number;
   ucretsiz_teslimat_aktif?: boolean;
   ucretsiz_teslimat_esigi?: number;
+  min_cekim_tutari?: number;
 }
 
 export interface KomisyonAyarTipi {

@@ -42,6 +42,8 @@ export interface MariaDbIstekSecenekleri {
   yetkiliMi?: boolean;
   /** Sayfa/uygulama kapanırken veya arka plana geçerken isteğin kesilmemesi için fetch keepalive kullanır. */
   keepalive?: boolean;
+  /** Arka plan konum ve nabız sinyalleri gibi periyodik isteklerde tekil ağ kopmalarının kullanıcı ekranını kırmızıya boyamaması için sessiz mod. */
+  sessizMi?: boolean;
 }
 
 export interface MariaDbSorguSecenekleri extends MariaDbIstekSecenekleri {
@@ -204,7 +206,8 @@ async function postIstek<T = any>(
   islem: string,
   govde: Record<string, any>,
   yetkiliMi: boolean = true,
-  keepalive: boolean = false
+  keepalive: boolean = false,
+  sessizMi: boolean = false
 ): Promise<T | null> {
   const kontrolcu = new AbortController();
   let zamanAsimiOldu = false;
@@ -221,12 +224,16 @@ async function postIstek<T = any>(
       ...(keepalive ? { keepalive: true } : { signal: kontrolcu.signal })
     });
     if (!yanit.ok) {
-      baglantiDurumuYayinla(false, `Sunucu isteği reddetti (HTTP ${yanit.status}).`);
+      if (!sessizMi) {
+        baglantiDurumuYayinla(false, `Sunucu isteği reddetti (HTTP ${yanit.status}).`);
+      }
       return null;
     }
     const veri = (await yanit.json()) as T;
     if ((veri as any)?.durum === 'hata') {
-      baglantiDurumuYayinla(false, String((veri as any)?.mesaj || 'Veritabanı yazma hatası oluştu.'));
+      if (!sessizMi) {
+        baglantiDurumuYayinla(false, String((veri as any)?.mesaj || 'Veritabanı yazma hatası oluştu.'));
+      }
     } else {
       sonHataLogZamanlari.delete(`POST:${islem}`);
       baglantiDurumuYayinla(true);
@@ -235,8 +242,10 @@ async function postIstek<T = any>(
   } catch (hata: any) {
     const iptalEdildi = zamanAsimiOldu || hata?.name === 'AbortError';
     if (!iptalEdildi) {
-      apiHatasiLogla(`POST:${islem}`, `PHP API POST (${islem}) hatası`, hata);
-      baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
+      if (!sessizMi) {
+        apiHatasiLogla(`POST:${islem}`, `PHP API POST (${islem}) hatası`, hata);
+        baglantiDurumuYayinla(false, 'Sunucuya ulaşılamıyor. İnternet bağlantınızı kontrol ediniz.');
+      }
     }
     return null;
   } finally {
@@ -366,6 +375,7 @@ export async function mariaDbBelgeKaydet(
   if (!belgeId) return false;
   const yetkiliMi = secenekler?.yetkiliMi !== false;
   const keepalive = secenekler?.keepalive === true;
+  const sessizMi = secenekler?.sessizMi === true;
   const temizVeri = tanimsizAlanlariTemizle({ ...veri, id: veri?.id || belgeId });
   const sonuc = await postIstek<{ durum?: string; id?: string }>(
     'belge_kaydet',
@@ -376,7 +386,8 @@ export async function mariaDbBelgeKaydet(
       merge
     },
     yetkiliMi,
-    keepalive
+    keepalive,
+    sessizMi
   );
   const basarili = sonuc?.durum === 'basarili';
   if (basarili) {
@@ -391,6 +402,7 @@ export async function mariaDbBelgeEkle(
   secenekler?: MariaDbIstekSecenekleri
 ): Promise<string | null> {
   const yetkiliMi = secenekler?.yetkiliMi !== false;
+  const sessizMi = secenekler?.sessizMi === true;
   const temizVeri = tanimsizAlanlariTemizle(veri);
   const sonuc = await postIstek<{ durum?: string; id?: string }>(
     'belge_ekle',
@@ -398,7 +410,9 @@ export async function mariaDbBelgeEkle(
       koleksiyon: koleksiyonAdi,
       veri: temizVeri
     },
-    yetkiliMi
+    yetkiliMi,
+    false,
+    sessizMi
   );
   if (sonuc?.durum === 'basarili' && sonuc.id) {
     degisimOlayiYayinla(koleksiyonAdi);

@@ -17,13 +17,35 @@ export const VARSAYILAN_KURYE_AYARLARI: KuryeAyarlari = {
   gece_vardiyasi_primi: 20,
   ucretsiz_teslimat_aktif: true,
   ucretsiz_teslimat_esigi: 2000,
+  min_cekim_tutari: 300
 };
+
+export function kuryeAyarlariniCoz(hamVeri: any): KuryeAyarlari {
+  if (!hamVeri || typeof hamVeri !== 'object') {
+    return VARSAYILAN_KURYE_AYARLARI;
+  }
+  const adayMin = Number(
+    hamVeri.min_cekim_tutari ??
+      hamVeri.minimum_cekim_tutari ??
+      hamVeri.min_hakedis_tutari ??
+      hamVeri.minCekimTutari ??
+      hamVeri.min_cekim ??
+      hamVeri.kurye_min_cekim_tutari ??
+      hamVeri.kurye_min_cekim
+  );
+  const minCekim = Number.isFinite(adayMin) && adayMin > 0 ? Math.round(adayMin) : 300;
+  return {
+    ...VARSAYILAN_KURYE_AYARLARI,
+    ...hamVeri,
+    min_cekim_tutari: minCekim
+  };
+}
 
 export function kuryeAyarlariniGetir(): KuryeAyarlari {
   try {
     const kayitli = localStorage.getItem(YEREL_KURYE_AYARLARI_KEY);
     if (kayitli) {
-      return { ...VARSAYILAN_KURYE_AYARLARI, ...JSON.parse(kayitli) };
+      return kuryeAyarlariniCoz(JSON.parse(kayitli));
     }
   } catch {}
   return VARSAYILAN_KURYE_AYARLARI;
@@ -43,7 +65,7 @@ export function useKuryeAyarlari() {
       GENEL_AYARLAR_ID,
       (guncel) => {
         if (guncel) {
-          const birlestirilmis = { ...VARSAYILAN_KURYE_AYARLARI, ...guncel };
+          const birlestirilmis = kuryeAyarlariniCoz(guncel);
           setAyarlar(birlestirilmis);
           try {
             localStorage.setItem(YEREL_KURYE_AYARLARI_KEY, JSON.stringify(birlestirilmis));

@@ -114,6 +114,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   }, [canliKullaniciVerisi, ibanDuzenlemeModu]);
 
   const tabanKuryeUcreti = Number(kuryeAyarlari?.taban_ucret) || 35;
+  const minCekimTutari = Math.max(1, Number(kuryeAyarlari?.min_cekim_tutari) || 300);
 
   const kazancHareketleri = React.useMemo(
     () => kuryeHareketleri.filter((h) => !hakedisHareketiOdemeCikisiMi(h)),
@@ -325,8 +326,8 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       setHataMesaji('Lütfen geçerli bir çekim tutarı yazınız.');
       return;
     }
-    if (Number(cekimTutari) < 300) {
-      setHataMesaji('Minimum kurye prim çekim tutarı 300 ₺\'dir.');
+    if (Number(cekimTutari) < minCekimTutari) {
+      setHataMesaji(`Minimum kurye prim çekim tutarı ${minCekimTutari.toLocaleString('tr-TR')} ₺'dir.`);
       return;
     }
     if (Number(cekimTutari) > cekilebilirNetBakiye) {
@@ -599,14 +600,14 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
               <div className="relative">
                 <input
                   type="number"
-                  min="300"
+                  min={minCekimTutari}
                   max={cekilebilirNetBakiye}
                   value={cekimTutari}
                   onChange={(e) => {
                     setCekimTutari(e.target.value ? Number(e.target.value) : '');
                     setHataMesaji('');
                   }}
-                  placeholder="Min. 300 ₺"
+                  placeholder={`Min. ${minCekimTutari.toLocaleString('tr-TR')} ₺`}
                   className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2.5 text-white font-bold text-sm outline-none focus:border-emerald-400 pl-8"
                 />
                 <span className="absolute left-3 top-2.5 text-emerald-400 font-bold">₺</span>
@@ -615,9 +616,9 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
 
             <button
               type="submit"
-              disabled={talepGonderiliyor || cekilebilirNetBakiye < 300}
+              disabled={talepGonderiliyor || cekilebilirNetBakiye < minCekimTutari}
               className={`w-full py-2.5 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-60 ${
-                cekilebilirNetBakiye >= 300
+                cekilebilirNetBakiye >= minCekimTutari
                   ? 'bg-emerald-500 hover:bg-emerald-400 text-[#180A1F] shadow-emerald-500/20'
                   : 'bg-[#2B1130] text-purple-300/60 cursor-not-allowed border border-[#4D1E57]'
               }`}
@@ -626,8 +627,8 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
               <span>
                 {talepGonderiliyor
                   ? 'Talep Gönderiliyor...'
-                  : cekilebilirNetBakiye < 300
-                  ? 'Minimum Çekim Tutarı 300 ₺'
+                  : cekilebilirNetBakiye < minCekimTutari
+                  ? `Minimum Çekim Tutarı ${minCekimTutari.toLocaleString('tr-TR')} ₺`
                   : 'Kurye Hakediş Çekim Talebi Ver'}
               </span>
             </button>
@@ -701,7 +702,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
               <div className="flex flex-col items-center justify-center text-center p-6 text-purple-200/75">
                 <Wallet className="w-9 h-9 text-purple-700 mb-2" />
                 <p className="font-sans text-xs font-bold text-white">Henüz çekim talebi oluşturmadınız.</p>
-                <p className="text-[11px] mt-0.5 text-purple-200/70">Bakiyeniz 300 ₺&apos;ye ulaştığında banka hesabınıza çekim yapabilirsiniz.</p>
+                <p className="text-[11px] mt-0.5 text-purple-200/70">Bakiyeniz {minCekimTutari.toLocaleString('tr-TR')} ₺&apos;ye ulaştığında banka hesabınıza çekim yapabilirsiniz.</p>
               </div>
             ) : (
               <div className="space-y-2.5 overflow-y-auto max-h-[260px] pr-1">

@@ -377,7 +377,8 @@ export async function kuryeKonumunuKaydet(
       'kurye_konumlari',
       temizKuryeId,
       konumPaketi,
-      true
+      true,
+      { sessizMi: true }
     );
     return basarili;
   } catch (hata) {
@@ -443,7 +444,8 @@ export async function kuryeHeartbeatGonder(
         guncellenme_tarihi: guncelTarih,
         guncellenme_zamani: guncelTarih
       },
-      true
+      true,
+      { sessizMi: true }
     );
     return sonuc;
   } catch (hata) {
