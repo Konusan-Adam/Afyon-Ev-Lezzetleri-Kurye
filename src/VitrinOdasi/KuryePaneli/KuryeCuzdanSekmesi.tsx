@@ -15,7 +15,11 @@ import {
 } from 'lucide-react';
 import { useCanliHakedisTalepleri } from '@/src/MalzemeCekmeceleri/useCanliHakedisTalepleri';
 import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
-import { useKuryeHakedisHareketleri } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeHakedisHareketleri';
+import {
+  hakedisHareketiOdemeCikisiMi,
+  useKuryeHakedisHareketleri
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeHakedisHareketleri';
+import { kuryeKimligiEslesiyorMu } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
 import {
   MARIADB_BAGLANTI_OLAYI,
@@ -111,10 +115,25 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
 
   const tabanKuryeUcreti = Number(kuryeAyarlari?.taban_ucret) || 35;
 
+  const kazancHareketleri = React.useMemo(
+    () => kuryeHareketleri.filter((h) => !hakedisHareketiOdemeCikisiMi(h)),
+    [kuryeHareketleri]
+  );
+
+  const odemeCikisiHareketleri = React.useMemo(
+    () =>
+      kuryeHareketleri.filter((h) => {
+        if (!hakedisHareketiOdemeCikisiMi(h)) return false;
+        const durum = String(h.durum || '').toLowerCase();
+        return durum !== 'iptal' && durum !== 'iptal_edildi' && durum !== 'reddedildi';
+      }),
+    [kuryeHareketleri]
+  );
+
   const { teslimatKazanciToplami, tamamlananTeslimatSayisi } = React.useMemo(() => {
     const hareketMap = new Map<string, number>();
-    for (const h of kuryeHareketleri) {
-      const pay = Number(h.kurye_payi ?? h.kurye_ucreti ?? h.tutar ?? 0);
+    for (const h of kazancHareketleri) {
+      const pay = Math.max(0, Number(h.kurye_payi ?? h.kurye_ucreti ?? h.tutar ?? 0) || 0);
       const sipId = String(h.siparis_id || '');
       const sipKod = String(h.siparis_kodu || '');
       if (sipId) hareketMap.set(sipId, pay);
@@ -140,7 +159,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
     }
 
     let ekstraAdet = 0;
-    for (const h of kuryeHareketleri) {
+    for (const h of kazancHareketleri) {
       const sipId = String(h.siparis_id || '');
       const sipKod = String(h.siparis_kodu || sipId);
       if (sipKod && islenenKodlar.has(sipKod)) continue;
@@ -148,7 +167,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       if (sipKod) islenenKodlar.add(sipKod);
       if (sipId) islenenKodlar.add(sipId);
       ekstraAdet += 1;
-      toplam += Number(h.kurye_payi ?? h.kurye_ucreti ?? h.tutar ?? 0);
+      toplam += Math.max(0, Number(h.kurye_payi ?? h.kurye_ucreti ?? h.tutar ?? 0) || 0);
     }
 
     const hesaplananAdet = (teslimEdilenler?.length || 0) + ekstraAdet;
@@ -165,26 +184,88 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       teslimatKazanciToplami: sonToplam,
       tamamlananTeslimatSayisi: sonAdet
     };
-  }, [teslimEdilenler, kuryeHareketleri, tabanKuryeUcreti, guncelKullanici]);
-
-  const canliBakiye = typeof guncelKullanici?.bakiye === 'number' ? guncelKullanici.bakiye : 0;
-  const toplamHakEdilen = Math.max(canliBakiye, teslimatKazanciToplami);
+  }, [teslimEdilenler, kazancHareketleri, tabanKuryeUcreti, guncelKullanici]);
 
   // Canlı Kurye Çekim Talepleri
-  const kuryeTalepleri = talepler.filter(
-    (t) => t.kurye_id === kuryeId || (t.rol_tipi === 'kurye' && t.kurye_adi === kuryeAdi)
+  const kuryeTalepleri = talepler.filter((t) => {
+    const hedefId = t.kurye_id || (t as any).alici_id;
+    if (hedefId) {
+      return kuryeKimligiEslesiyorMu(hedefId, kuryeId, guncelKullanici?.telefon);
+    }
+    return t.rol_tipi === 'kurye' && t.kurye_adi === kuryeAdi;
+  });
+
+  const talepBazliOdenen = Math.round(
+    kuryeTalepleri
+      .filter((t) => t.durum === 'odendi')
+      .reduce((acc, t) => acc + (Number(t.tutar) || 0), 0) * 100
+  ) / 100;
+
+  const odendiTalepIdSeti = new Set(
+    kuryeTalepleri.filter((t) => t.durum === 'odendi').map((t) => String(t.id))
   );
 
-  const odenenToplam = kuryeTalepleri
-    .filter((t) => t.durum === 'odendi')
-    .reduce((acc, t) => acc + t.tutar, 0);
+  const hareketBazliOdemeToplami = Math.round(
+    odemeCikisiHareketleri.reduce(
+      (acc, h) => acc + Math.abs(Number(h.tutar ?? h.net_tutar ?? h.odenen_tutar ?? 0) || 0),
+      0
+    ) * 100
+  ) / 100;
 
-  const bekleyenToplam = kuryeTalepleri
-    .filter((t) => t.durum === 'beklemede')
-    .reduce((acc, t) => acc + t.tutar, 0);
+  const bagimsizOdemeCikisiToplami = Math.round(
+    odemeCikisiHareketleri
+      .filter((h) => h.talep_id && !odendiTalepIdSeti.has(String(h.talep_id)))
+      .reduce(
+        (acc, h) => acc + Math.abs(Number(h.tutar ?? h.net_tutar ?? h.odenen_tutar ?? 0) || 0),
+        0
+      ) * 100
+  ) / 100;
+
+  const odenenToplam = odemeCikisiHareketleri.some((h) => Boolean(h.talep_id))
+    ? Math.max(talepBazliOdenen + bagimsizOdemeCikisiToplami, hareketBazliOdemeToplami)
+    : Math.max(talepBazliOdenen, hareketBazliOdemeToplami);
+
+  const bekleyenToplam = Math.round(
+    kuryeTalepleri
+      .filter((t) => t.durum === 'beklemede')
+      .reduce((acc, t) => acc + (Number(t.tutar) || 0), 0) * 100
+  ) / 100;
+
+  const hamBakiye = guncelKullanici?.bakiye;
+  const canliBakiyeTanimliMi =
+    hamBakiye !== undefined &&
+    hamBakiye !== null &&
+    hamBakiye !== '' &&
+    Number.isFinite(Number(hamBakiye));
+  const canliBakiye = canliBakiyeTanimliMi
+    ? Math.max(0, Math.round(Number(hamBakiye) * 100) / 100)
+    : 0;
+
+  const hareketBazliKalan = Math.max(
+    0,
+    Math.round((teslimatKazanciToplami - odenenToplam) * 100) / 100
+  );
+
+  // Ödeme sonrası güncellenen kullanicilar.bakiye ile hakedis_hareketleri (odeme_cikisi) uyumlu okunur
+  const odemeOncesiNetBakiye =
+    odenenToplam > 0
+      ? canliBakiyeTanimliMi
+        ? Math.min(canliBakiye, hareketBazliKalan)
+        : hareketBazliKalan
+      : canliBakiyeTanimliMi && canliBakiye > 0 && canliBakiye < hareketBazliKalan
+      ? canliBakiye
+      : Math.max(canliBakiye, hareketBazliKalan);
+
+  const toplamHakEdilen = Math.max(
+    teslimatKazanciToplami,
+    Math.round((canliBakiye + odenenToplam) * 100) / 100
+  );
 
   // Çekilebilir net bakiye (Yeni kuryede teslimatı yoksa kesinlikle 0 TL)
-  const cekilebilirNetBakiye = Math.max(0, toplamHakEdilen - odenenToplam - bekleyenToplam);
+  const cekilebilirNetBakiye = Math.max(
+    0,
+    Math.round((odemeOncesiNetBakiye - bekleyenToplam) * 100) / 100
+  );
 
   const ibanKaydet = async () => {
     setIbanHataMesaji('');
@@ -264,6 +345,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       const basarili = await yeniTalepOlustur({
         id: yeniTalepId,
         rol_tipi: 'kurye',
+        alici_id: kuryeId,
         kurye_id: kuryeId,
         kurye_adi: kuryeAdi,
         kurye_telefon: aktifKullanici?.telefon || '',
@@ -570,7 +652,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
             ) : (
               <div className="space-y-2 overflow-y-auto max-h-[210px] pr-1">
                 {kuryeHareketleri.map((hareket) => {
-                  const pay = Number(hareket.kurye_payi ?? hareket.kurye_ucreti ?? hareket.tutar ?? 0);
+                  const odemeCikisiMi = hakedisHareketiOdemeCikisiMi(hareket);
+                  const tutarDegeri = odemeCikisiMi
+                    ? Math.abs(Number(hareket.tutar ?? hareket.net_tutar ?? hareket.odenen_tutar ?? 0) || 0)
+                    : Math.max(0, Number(hareket.kurye_payi ?? hareket.kurye_ucreti ?? hareket.tutar ?? 0) || 0);
                   const urunTutari = Number(hareket.urun_tutari ?? 0);
                   return (
                     <div
@@ -579,15 +664,22 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                     >
                       <div className="min-w-0">
                         <span className="font-bold text-white block truncate">
-                          #{hareket.siparis_kodu || hareket.siparis_id || hareket.id}
+                          {odemeCikisiMi
+                            ? 'Banka Ödeme Çıkışı'
+                            : `#${hareket.siparis_kodu || hareket.siparis_id || hareket.id}`}
                         </span>
                         <span className="text-[10px] text-purple-200/75 block truncate">
-                          {hareket.aciklama || 'Teslimat kurye payı'}
-                          {urunTutari > 0 ? ` • Ürün Tutarı: ${urunTutari.toLocaleString('tr-TR')} ₺` : ''}
+                          {hareket.aciklama || (odemeCikisiMi ? 'Hakediş ödemesi yapıldı' : 'Teslimat kurye payı')}
+                          {!odemeCikisiMi && urunTutari > 0 ? ` • Ürün Tutarı: ${urunTutari.toLocaleString('tr-TR')} ₺` : ''}
                         </span>
                       </div>
-                      <span className="text-emerald-400 font-extrabold font-mono shrink-0">
-                        +{pay.toLocaleString('tr-TR')} ₺
+                      <span
+                        className={`font-extrabold font-mono shrink-0 ${
+                          odemeCikisiMi ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {odemeCikisiMi ? '-' : '+'}
+                        {tutarDegeri.toLocaleString('tr-TR')} ₺
                       </span>
                     </div>
                   );

@@ -1,4 +1,26 @@
 <?php
+$istekOrigin = isset($_SERVER['HTTP_ORIGIN']) ? trim((string)$_SERVER['HTTP_ORIGIN']) : '';
+if ($istekOrigin !== '') {
+    $izinliOriginMi = (bool)preg_match('#^https?://([a-z0-9-]+\.)*(afyonevlezzetleri\.com\.tr|run\.app|localhost)(:\d+)?$#i', $istekOrigin)
+        || strcasecmp($istekOrigin, 'https://appassets.androidplatform.net') === 0
+        || strcasecmp($istekOrigin, 'https://127.0.0.1') === 0
+        || strpos($istekOrigin, 'http://127.0.0.1:') === 0;
+    if ($izinliOriginMi) {
+        header("Access-Control-Allow-Origin: " . $istekOrigin);
+        header("Vary: Origin");
+        header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
+        header("Access-Control-Allow-Headers: Content-Type, X-Api-Key, Authorization");
+        header("Access-Control-Max-Age: 86400");
+    }
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    http_response_code(204);
+    exit();
+}
+
+header("Content-Type: application/json; charset=utf-8");
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/fcm_gonder.php';
 
@@ -31,28 +53,6 @@ function hizSiniriKontrol($islem) {
         exit();
     }
 }
-
-$istekOrigin = isset($_SERVER['HTTP_ORIGIN']) ? trim((string)$_SERVER['HTTP_ORIGIN']) : '';
-if ($istekOrigin !== '') {
-    $izinliOriginMi = (bool)preg_match('#^https?://([a-z0-9-]+\.)?(afyonevlezzetleri\.com\.tr|run\.app|localhost)(:\d+)?$#i', $istekOrigin)
-        || strcasecmp($istekOrigin, 'https://appassets.androidplatform.net') === 0
-        || strcasecmp($istekOrigin, 'https://127.0.0.1') === 0
-        || strpos($istekOrigin, 'http://127.0.0.1:') === 0;
-    if ($izinliOriginMi) {
-        header("Access-Control-Allow-Origin: " . $istekOrigin);
-        header("Vary: Origin");
-        header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-        header("Access-Control-Allow-Headers: Content-Type, X-Api-Key, Authorization");
-        header("Access-Control-Max-Age: 86400");
-    }
-}
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
-    http_response_code(204);
-    exit();
-}
-
-header("Content-Type: application/json; charset=utf-8");
-header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
 
 $API_GIZLI_ANAHTARI = getenv('PHP_API_GIZLI_ANAHTARI') ?: '5v2rJMA9-afyonevlezzetleri-5v2rJMA9';
 $AKTARIM_ANAHTARI = getenv('PHP_API_AKTARIM_ANAHTARI') ?: 'afyonevlezzetleri-5v2rJMA9';
@@ -132,7 +132,7 @@ function arkaPlandaBildirimCalistir($yanitVeri, callable $islem) {
     }
     try {
         $islem();
-    } catch (Exception $e) {}
+    } catch (Throwable $e) {}
 
     if (!$arkaPlanDestegi) {
         yanitVer($yanitVeri);
@@ -287,13 +287,39 @@ function gecerliBelgeIdMu($id) {
 }
 
 function gelenApiAnahtariAl() {
-    if (isset($_SERVER['HTTP_X_API_KEY'])) {
-        return trim((string)$_SERVER['HTTP_X_API_KEY']);
+    $adaySunucu = ['HTTP_X_API_KEY', 'REDIRECT_HTTP_X_API_KEY'];
+    foreach ($adaySunucu as $anahtar) {
+        if (!empty($_SERVER[$anahtar])) {
+            return trim((string)$_SERVER[$anahtar]);
+        }
     }
-    if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
-        $auth = trim((string)$_SERVER['HTTP_AUTHORIZATION']);
-        if (stripos($auth, 'Bearer ') === 0) {
-            return trim(substr($auth, 7));
+    $adayAuth = ['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'];
+    foreach ($adayAuth as $anahtar) {
+        if (!empty($_SERVER[$anahtar])) {
+            $auth = trim((string)$_SERVER[$anahtar]);
+            if (stripos($auth, 'Bearer ') === 0) {
+                return trim(substr($auth, 7));
+            }
+        }
+    }
+    $basliklar = null;
+    if (function_exists('getallheaders')) {
+        $basliklar = @getallheaders();
+    } elseif (function_exists('apache_request_headers')) {
+        $basliklar = @apache_request_headers();
+    }
+    if (is_array($basliklar)) {
+        foreach ($basliklar as $k => $v) {
+            $kl = strtolower((string)$k);
+            if ($kl === 'x-api-key' && trim((string)$v) !== '') {
+                return trim((string)$v);
+            }
+            if ($kl === 'authorization') {
+                $auth = trim((string)$v);
+                if (stripos($auth, 'Bearer ') === 0) {
+                    return trim(substr($auth, 7));
+                }
+            }
         }
     }
     return '';
@@ -333,6 +359,20 @@ function satirCoz($satir) {
     return $veri;
 }
 
+function fizikselTabloVarMi($pdo, $koleksiyon) {
+    static $onbellek = [];
+    if (array_key_exists($koleksiyon, $onbellek)) return $onbellek[$koleksiyon];
+    try {
+        $stmt = $pdo->prepare("SHOW TABLES LIKE ?");
+        $stmt->execute([$koleksiyon]);
+        $varMi = (bool)$stmt->fetchColumn();
+        $onbellek[$koleksiyon] = $varMi;
+        return $varMi;
+    } catch (Exception $e) {
+        return true;
+    }
+}
+
 function tabloFizikselSutunlariAl($pdo, $koleksiyon) {
     static $onbellek = [];
     if (isset($onbellek[$koleksiyon])) return $onbellek[$koleksiyon];
@@ -351,8 +391,12 @@ function tabloFizikselSutunlariAl($pdo, $koleksiyon) {
 
 function tabloyaKaydet($pdo, $koleksiyon, $belgeId, $veri, $sutunHaritasi) {
     $veri['id'] = $belgeId;
+    $ekVeriJson = json_encode($veri, JSON_UNESCAPED_UNICODE);
+    if ($ekVeriJson === false) {
+        $ekVeriJson = '{}';
+    }
     $sutunlar = ['`id`', '`ek_veri`'];
-    $degerler = [$belgeId, json_encode($veri, JSON_UNESCAPED_UNICODE)];
+    $degerler = [$belgeId, $ekVeriJson];
     $guncelleListesi = ["`ek_veri` = VALUES(`ek_veri`)", "`guncellenme_tarihi` = CURRENT_TIMESTAMP"];
 
     $fizikselSutunlar = tabloFizikselSutunlariAl($pdo, $koleksiyon);
@@ -400,6 +444,10 @@ try {
         if ($yetkiliSunucuMu) {
             $sayim = [];
             foreach (array_keys($TABLO_SUTUNLARI) as $tablo) {
+                if (!fizikselTabloVarMi($pdo, $tablo)) {
+                    $sayim[] = ["koleksiyon" => $tablo, "adet" => 0, "eksik" => true];
+                    continue;
+                }
                 $adet = (int)$pdo->query("SELECT COUNT(*) FROM `$tablo`")->fetchColumn();
                 $sayim[] = ["koleksiyon" => $tablo, "adet" => $adet];
             }
@@ -617,6 +665,25 @@ try {
         $koleksiyon = (string)$govde['hedef_tablo'];
     }
 
+    if ($islem === 'aktif_siparisler_getir' && $koleksiyon === '') {
+        $koleksiyon = 'siparisler';
+    }
+
+    if (in_array($koleksiyon, ['kuryeler', 'kurye_ayarlari'], true) && !fizikselTabloVarMi($pdo, $koleksiyon)) {
+        if ($koleksiyon === 'kuryeler' && $KATI_GUVENLIK_MODU && !$yetkiliSunucuMu) {
+            yanitVer(["durum" => "hata", "mesaj" => "Bu tabloya erisim icin yetki anahtari gereklidir"], 403);
+        }
+        if ($islem === 'belge_getir') {
+            yanitVer(["durum" => "basarili", "veri" => null]);
+        }
+        if ($islem === 'koleksiyon_getir' || $islem === 'sorgula') {
+            yanitVer(["durum" => "basarili", "veriler" => []]);
+        }
+        if ($koleksiyon === 'kuryeler' && $islem === 'belge_kaydet') {
+            yanitVer(["durum" => "basarili", "id" => $belgeId, "atlandi" => true]);
+        }
+    }
+
     if (!gecerliKoleksiyonMu($koleksiyon, $TABLO_SUTUNLARI)) {
         yanitVer(["durum" => "hata", "mesaj" => "Gecersiz veya tanimsiz tablo adi: " . $koleksiyon], 400);
     }
@@ -683,7 +750,9 @@ try {
     }
 
     if ($islem === 'koleksiyon_getir') {
-        $stmt = $pdo->prepare("SELECT * FROM `$koleksiyon` ORDER BY guncellenme_tarihi DESC LIMIT " . (int)$maks);
+        $fizikselSutunlar = tabloFizikselSutunlariAl($pdo, $koleksiyon);
+        $siraSutun = ($fizikselSutunlar === null || isset($fizikselSutunlar['guncellenme_tarihi'])) ? 'guncellenme_tarihi' : 'id';
+        $stmt = $pdo->prepare("SELECT * FROM `$koleksiyon` ORDER BY `$siraSutun` DESC LIMIT " . (int)$maks);
         $stmt->execute();
         $liste = [];
         while ($satir = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -1081,14 +1150,19 @@ try {
         } catch (Exception $e) {}
 
         if ($koleksiyon === 'patron_bildirimleri') {
+            $bildirimSutunlari = tabloFizikselSutunlariAl($pdo, 'patron_bildirimleri');
+            $guncellemeVarMi = ($bildirimSutunlari === null || isset($bildirimSutunlari['guncellenme_tarihi']));
+            $siraSutun = $guncellemeVarMi ? 'guncellenme_tarihi' : 'id';
+            $zamanIfade = $guncellemeVarMi ? "COALESCE(CAST(guncellenme_tarihi AS CHAR), '')" : "''";
+            $maxZamanIfade = $guncellemeVarMi ? "COALESCE(CAST(MAX(guncellenme_tarihi) AS CHAR), '')" : "''";
             $sonZaman = isset($_GET['son_zaman']) ? (string)$_GET['son_zaman'] : (isset($govde['son_zaman']) ? (string)$govde['son_zaman'] : '');
-            $kontrolStmt = $pdo->query("SELECT COUNT(*) AS adet, COALESCE(MAX(guncellenme_tarihi), '') AS son_t, MD5(COALESCE(GROUP_CONCAT(CONCAT(id, ':', COALESCE(guncellenme_tarihi,'')) ORDER BY id SEPARATOR '|'), '')) AS imza FROM `patron_bildirimleri`");
+            $kontrolStmt = $pdo->query("SELECT COUNT(*) AS adet, {$maxZamanIfade} AS son_t, MD5(COALESCE(GROUP_CONCAT(CONCAT(id, ':', {$zamanIfade}) ORDER BY id SEPARATOR '|'), '')) AS imza FROM `patron_bildirimleri`");
             $ozet = $kontrolStmt->fetch(PDO::FETCH_ASSOC);
             $imza = ($ozet['adet'] ?? 0) . '|' . ($ozet['son_t'] ?? '') . '|' . ($ozet['imza'] ?? '');
             if ($sonZaman !== '' && $imza === $sonZaman) {
                 yanitVer(["durum" => "basarili", "degisiklik_var" => false, "sunucu_zamani" => $imza]);
             }
-            $stmt = $pdo->prepare("SELECT * FROM `patron_bildirimleri` ORDER BY guncellenme_tarihi DESC LIMIT " . (int)min($maks, 150));
+            $stmt = $pdo->prepare("SELECT * FROM `patron_bildirimleri` ORDER BY `$siraSutun` DESC LIMIT " . (int)min($maks, 150));
             $stmt->execute();
             $liste = [];
             while ($satir = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -1100,35 +1174,47 @@ try {
         $tablo = ($koleksiyon === 'sube_siparisleri') ? 'sube_siparisleri' : 'siparisler';
         $tabloSutunlari = tabloFizikselSutunlariAl($pdo, $tablo);
         $kuryeSutunVarMi = ($tabloSutunlari === null || isset($tabloSutunlari['kurye_id']));
+        $durumSutunVarMi = ($tabloSutunlari === null || isset($tabloSutunlari['durum']));
+        $mutfakSutunVarMi = ($tabloSutunlari === null || isset($tabloSutunlari['mutfak_id']));
+        $subeSutunVarMi = ($tabloSutunlari === null || isset($tabloSutunlari['sube_id']));
+        $guncellemeSutunVarMi = ($tabloSutunlari === null || isset($tabloSutunlari['guncellenme_tarihi']));
+        $siraSutun = $guncellemeSutunVarMi ? 'guncellenme_tarihi' : 'id';
 
         $mutfakId = isset($_GET['mutfak_id']) ? (string)$_GET['mutfak_id'] : (isset($govde['mutfak_id']) ? (string)$govde['mutfak_id'] : '');
         $subeId = isset($_GET['sube_id']) ? (string)$_GET['sube_id'] : (isset($govde['sube_id']) ? (string)$govde['sube_id'] : '');
         $kuryeId = isset($_GET['kurye_id']) ? (string)$_GET['kurye_id'] : (isset($govde['kurye_id']) ? (string)$govde['kurye_id'] : '');
         $sonZaman = isset($_GET['son_zaman']) ? (string)$_GET['son_zaman'] : (isset($govde['son_zaman']) ? (string)$govde['son_zaman'] : '');
 
-        $kosullar = ["COALESCE(`durum`, '') NOT IN ('teslim_edildi', 'iptal', 'iptal_edildi', 'reddedildi')"];
+        $kosullar = ["1=1"];
+        if ($durumSutunVarMi) {
+            $kosullar = ["COALESCE(`durum`, '') NOT IN ('teslim_edildi', 'iptal', 'iptal_edildi', 'reddedildi')"];
+        }
         $parametreler = [];
 
-        if ($mutfakId !== '' && $tablo === 'siparisler') {
+        if ($mutfakId !== '' && $tablo === 'siparisler' && $mutfakSutunVarMi) {
             $kosullar[] = "`mutfak_id` = ?";
             $parametreler[] = $mutfakId;
         }
-        if ($subeId !== '' && $tablo === 'sube_siparisleri') {
+        if ($subeId !== '' && $tablo === 'sube_siparisleri' && $subeSutunVarMi) {
             $kosullar[] = "`sube_id` = ?";
             $parametreler[] = $subeId;
         }
         if ($kuryeId !== '') {
             if ($tablo === 'siparisler' && $kuryeSutunVarMi) {
-                $kosullar[] = "(`kurye_id` = ? OR COALESCE(`durum`, '') IN ('teslime_hazir', 'paketlendi', '') OR COALESCE(`kurye_id`, '') IN ('', '0', 'null'))";
+                $durumKosul = $durumSutunVarMi ? " OR COALESCE(`durum`, '') IN ('teslime_hazir', 'paketlendi', '')" : "";
+                $kosullar[] = "(`kurye_id` = ?{$durumKosul} OR COALESCE(`kurye_id`, '') IN ('', '0', 'null'))";
                 $parametreler[] = $kuryeId;
-            } elseif ($tablo === 'sube_siparisleri') {
+            } elseif ($tablo === 'sube_siparisleri' && $durumSutunVarMi) {
                 $kosullar[] = "COALESCE(`durum`, '') IN ('', 'teslime_hazir', 'paketlendi', 'kuryede', 'yolda')";
             }
         }
 
         $whereSql = implode(' AND ', $kosullar);
+        $imzaDurumParcasi = $durumSutunVarMi ? ", ':', COALESCE(`durum`,'')" : "";
         $imzaKuryeParcasi = $kuryeSutunVarMi ? ", ':', COALESCE(`kurye_id`,'')" : "";
-        $kontrolSql = "SELECT COUNT(*) AS adet, COALESCE(MAX(guncellenme_tarihi), '') AS son_t, MD5(COALESCE(GROUP_CONCAT(CONCAT(id, ':', COALESCE(durum,''){$imzaKuryeParcasi}, ':', COALESCE(guncellenme_tarihi,'')) ORDER BY id SEPARATOR '|'), '')) AS imza FROM `$tablo` WHERE $whereSql";
+        $imzaZamanParcasi = $guncellemeSutunVarMi ? ", ':', COALESCE(CAST(`guncellenme_tarihi` AS CHAR),'')" : "";
+        $maxZamanIfade = $guncellemeSutunVarMi ? "COALESCE(CAST(MAX(`guncellenme_tarihi`) AS CHAR), '')" : "''";
+        $kontrolSql = "SELECT COUNT(*) AS adet, {$maxZamanIfade} AS son_t, MD5(COALESCE(GROUP_CONCAT(CONCAT(`id`{$imzaDurumParcasi}{$imzaKuryeParcasi}{$imzaZamanParcasi}) ORDER BY `id` SEPARATOR '|'), '')) AS imza FROM `$tablo` WHERE $whereSql";
         $kontrolStmt = $pdo->prepare($kontrolSql);
         $kontrolStmt->execute($parametreler);
         $ozet = $kontrolStmt->fetch(PDO::FETCH_ASSOC);
@@ -1138,7 +1224,7 @@ try {
             yanitVer(["durum" => "basarili", "degisiklik_var" => false, "sunucu_zamani" => $yeniImza]);
         }
 
-        $stmt = $pdo->prepare("SELECT * FROM `$tablo` WHERE $whereSql ORDER BY guncellenme_tarihi DESC LIMIT " . (int)$maks);
+        $stmt = $pdo->prepare("SELECT * FROM `$tablo` WHERE $whereSql ORDER BY `$siraSutun` DESC LIMIT " . (int)$maks);
         $stmt->execute($parametreler);
         $liste = [];
         while ($satir = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -1626,8 +1712,8 @@ try {
     }
 
     yanitVer(["durum" => "hata", "mesaj" => "Bilinmeyen islem"], 400);
-} catch (Exception $e) {
-    if ($pdo->inTransaction()) $pdo->rollBack();
+} catch (Throwable $e) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     yanitVer(["durum" => "hata", "mesaj" => "Sunucu islem hatasi: " . $e->getMessage()], 500);
 }
 ?>

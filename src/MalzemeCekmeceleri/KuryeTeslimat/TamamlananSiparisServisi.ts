@@ -42,14 +42,46 @@ export async function komisyonAyarlariniGuvenliGetir(): Promise<KomisyonAyarTipi
   return await mariaDbKoleksiyonGetir<KomisyonAyarTipi>('komisyon_ayarlari', 200);
 }
 
+async function gercekKuryeBilgisiniCoz(
+  hamKuryeId: string,
+  kuryeTelefon: string
+): Promise<{ kuryeId: string; kullanici: any | null }> {
+  const temizId = String(hamKuryeId || '').trim();
+  if (temizId) {
+    const dogrudan = await mariaDbBelgeGetir<any>('kullanicilar', temizId);
+    if (dogrudan) {
+      return { kuryeId: String(dogrudan.id || dogrudan.kimlik || temizId), kullanici: dogrudan };
+    }
+  }
+
+  const telRakam = String(kuryeTelefon || temizId || '').replace(/\D/g, '');
+  if (telRakam.length >= 10) {
+    const son10 = telRakam.slice(-10);
+    const standartTelId = `tel_0${son10}`;
+    if (standartTelId !== temizId) {
+      const telKayit = await mariaDbBelgeGetir<any>('kullanicilar', standartTelId);
+      if (telKayit) {
+        return { kuryeId: String(telKayit.id || telKayit.kimlik || standartTelId), kullanici: telKayit };
+      }
+    }
+    return { kuryeId: temizId || standartTelId, kullanici: null };
+  }
+
+  return { kuryeId: temizId, kullanici: null };
+}
+
 async function kuryeBakiyesiniGuncelle(
   kuryeId: string,
-  eklenenKuryePayi: number
+  eklenenKuryePayi: number,
+  mevcutKullanici?: any | null
 ): Promise<void> {
   if (!kuryeId) return;
   const tutar = Math.round(Math.max(0, eklenenKuryePayi) * 100) / 100;
 
-  const kullanici = await mariaDbBelgeGetir<any>('kullanicilar', kuryeId);
+  const kullanici =
+    mevcutKullanici !== undefined
+      ? mevcutKullanici
+      : await mariaDbBelgeGetir<any>('kullanicilar', kuryeId);
   const canliKurye = await mariaDbBelgeGetir<any>('kuryeler', kuryeId);
   const hedef = kullanici || canliKurye;
 
@@ -86,12 +118,16 @@ export async function tamamlananSiparisVeHakedisKaydet(
   const simdiIso = new Date().toISOString();
   const belgeId = String(siparis?.id || siparis?.siparis_kodu || siparis?.siparisKodu || `sip_${Date.now()}`);
   const siparisKodu = String(siparis?.siparis_kodu || siparis?.siparisKodu || belgeId);
-  const kuryeId = String(girdi.kuryeId || siparis?.kurye_id || '');
+  const hamKuryeId = String(girdi.kuryeId || siparis?.kurye_id || '').trim();
   const kuryeAdi = String(girdi.kuryeAdi || siparis?.kurye_adi || 'Kurye');
   const kuryeTelefon = String(girdi.kuryeTelefon || siparis?.kurye_telefon || '');
-  const mutfakId = String(siparis?.mutfak_id || '');
+  const cozulmusKurye = hamKuryeId || kuryeTelefon
+    ? await gercekKuryeBilgisiniCoz(hamKuryeId, kuryeTelefon)
+    : { kuryeId: '', kullanici: null };
+  const kuryeId = cozulmusKurye.kuryeId;
+  const mutfakId = String(siparis?.mutfak_id || siparis?.mutfakId || '').trim();
   const mutfakAdi = String(siparis?.mutfak_adi || siparis?.mutfakAdi || '');
-  const subeId = String(siparis?.sube_id || '');
+  const subeId = String(siparis?.sube_id || siparis?.subeId || '').trim();
   const subeAdi = String(siparis?.sube_adi || '');
 
   const tamamlananBelge: Record<string, any> = {
@@ -150,11 +186,13 @@ export async function tamamlananSiparisVeHakedisKaydet(
       siparis_id: belgeId,
       siparis_kodu: siparisKodu,
       kaynak_koleksiyon: kaynakKoleksiyon,
+      alici_id: kuryeId,
       kurye_id: kuryeId,
       kurye_adi: kuryeAdi,
       mutfak_id: mutfakId,
       sube_id: subeId,
       tutar: ayrilmis.kuryePayi,
+      net_tutar: ayrilmis.kuryePayi,
       kurye_payi: ayrilmis.kuryePayi,
       kurye_ucreti: ayrilmis.kuryePayi,
       teslimat_ucreti: ayrilmis.teslimatUcreti,
@@ -184,12 +222,14 @@ export async function tamamlananSiparisVeHakedisKaydet(
       siparis_id: belgeId,
       siparis_kodu: siparisKodu,
       kaynak_koleksiyon: kaynakKoleksiyon,
+      alici_id: mutfakId || subeId,
       mutfak_id: mutfakId,
       mutfak_adi: mutfakAdi,
       sube_id: subeId,
       sube_adi: subeAdi,
       kurye_id: kuryeId,
       tutar: ayrilmis.netHakedis,
+      net_tutar: ayrilmis.netHakedis,
       urun_tutari: ayrilmis.urunTutari,
       teslimat_ucreti: ayrilmis.teslimatUcreti,
       toplam_tutar: ayrilmis.toplamTutar,
@@ -209,7 +249,7 @@ export async function tamamlananSiparisVeHakedisKaydet(
   const zatenTeslimEdilmisti =
     String(oncekiDurum || '').toLowerCase() === 'teslim_edildi';
   if (!zatenTeslimEdilmisti && kuryeId) {
-    await kuryeBakiyesiniGuncelle(kuryeId, ayrilmis.kuryePayi);
+    await kuryeBakiyesiniGuncelle(kuryeId, ayrilmis.kuryePayi, cozulmusKurye.kullanici);
   }
 
   if (typeof window !== 'undefined') {
