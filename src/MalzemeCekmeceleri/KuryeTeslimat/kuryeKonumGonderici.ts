@@ -235,9 +235,22 @@ function durumAlanlariOlustur(
   };
 }
 
+function guvenliCihazGpsDurumuOku(): CihazGpsDurumu | null {
+  const cihazDurumu = androidKonumDurumuOku();
+  if (!cihazDurumu) return null;
+  if (
+    cihazDurumu.konum_izni === 'reddedildi' &&
+    typeof document !== 'undefined' &&
+    document.visibilityState !== 'visible'
+  ) {
+    return null;
+  }
+  return cihazDurumu;
+}
+
 function gpsDurumAlanlariniGetir(gpsDurumu?: CihazGpsDurumu): CihazGpsDurumu {
   if (gpsDurumu) return gpsDurumu;
-  const cihazDurumu = androidKonumDurumuOku();
+  const cihazDurumu = guvenliCihazGpsDurumuOku();
   if (cihazDurumu) return cihazDurumu;
   return {
     gps_acik_mi: true,
@@ -268,7 +281,7 @@ export async function kuryeNobetDurumunuKaydet(
     gecerliDurum === 'yolda' || gecerliDurum === 'cevrimdisi' ? temizSiparisId : null,
     simdi
   );
-  const cozulmusGps = secenekler?.gpsDurumu ?? androidKonumDurumuOku();
+  const cozulmusGps = secenekler?.gpsDurumu ?? guvenliCihazGpsDurumuOku();
   const gpsAlanlari = cozulmusGps
     ? {
         gps_acik_mi: cozulmusGps.gps_acik_mi,
@@ -396,7 +409,7 @@ export async function kuryeHeartbeatGonder(
     : molada
       ? 'molada'
       : 'bosta';
-  const cozulmusGps = profilBilgisi?.gpsDurumu ?? androidKonumDurumuOku();
+  const cozulmusGps = profilBilgisi?.gpsDurumu ?? guvenliCihazGpsDurumuOku();
   const gpsAlanlari = cozulmusGps
     ? {
         gps_acik_mi: cozulmusGps.gps_acik_mi,

@@ -69,10 +69,12 @@ export function useKuryeKonumYayini({
 
   const temizKuryeId = String(kuryeId || '').trim();
   const sonGonderimZamaniRef = useRef<number>(0);
+  const sonBasariliKonumZamaniRef = useRef<number>(0);
+  const sonHataKoduBirMiRef = useRef<boolean>(false);
   const nobetAcikRef = useRef<boolean>(nobetAcik);
   const moladaMiRef = useRef<boolean>(moladaMi);
   const tasinanPaketIdleriRef = useRef<string[]>(tasinanPaketIdleri);
-  const gpsDurumuRef = useRef<CihazGpsDurumu>(androidKonumDurumuOku() ?? GPS_ACIK_DURUMU);
+  const gpsDurumuRef = useRef<CihazGpsDurumu>(GPS_ACIK_DURUMU);
   const sonGonderilenGpsRef = useRef<CihazGpsDurumu | null>(null);
   const sonGercekKonumRef = useRef<{
     enlem: number;
@@ -94,23 +96,66 @@ export function useKuryeKonumYayini({
     tasinanPaketIdleriRef.current = tasinanPaketIdleri;
   }, [tasinanPaketAnahtari, tasinanPaketIdleri]);
 
-  const guncelGpsDurumunuOku = (yedek?: CihazGpsDurumu): CihazGpsDurumu => {
+  const sekmeOnPlandaMi = (): boolean => {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState === 'visible';
+  };
+
+  const guncelGpsDurumunuOku = (): CihazGpsDurumu => {
     const cihazDurumu = androidKonumDurumuOku();
     if (cihazDurumu) {
+      // Sekme arka plandayken 'reddedildi' yazma; mevcut son doğrulanmış durumu koru
+      if (cihazDurumu.konum_izni === 'reddedildi' && !sekmeOnPlandaMi()) {
+        return gpsDurumuRef.current;
+      }
+      if (cihazDurumu.konum_izni === 'reddedildi' && !sonHataKoduBirMiRef.current) {
+        return gpsDurumuRef.current;
+      }
       gpsDurumuRef.current = cihazDurumu;
       return cihazDurumu;
     }
-    if (yedek) {
-      gpsDurumuRef.current = yedek;
-      return yedek;
-    }
     return gpsDurumuRef.current;
+  };
+
+  const kaliciIzinReddiDogrula = async (): Promise<boolean> => {
+    // Arka plandayken asla 'reddedildi' olarak işaretleme
+    if (!sekmeOnPlandaMi()) return false;
+
+    const cihazDurumu = androidKonumDurumuOku();
+    // Android APK ortamında gerçek işletim sistemi izni verilmiş veya yalnızca GPS servisi kapalıysa 'reddedildi' değildir
+    if (cihazDurumu && cihazDurumu.konum_izni !== 'reddedildi') {
+      return false;
+    }
+
+    // Web/WebView çift kontrol: permissions.query({ name: 'geolocation' }) gerçekten 'denied' olmalı
+    if (
+      typeof navigator !== 'undefined' &&
+      'permissions' in navigator &&
+      typeof navigator.permissions?.query === 'function'
+    ) {
+      try {
+        const sonuc = await navigator.permissions.query({
+          name: 'geolocation' as PermissionName
+        });
+        return sonuc.state === 'denied';
+      } catch {
+        // permissions.query desteklenmiyorsa yalnızca Android native kesin 'reddedildi' dediyse kabul et
+        return Boolean(cihazDurumu && cihazDurumu.konum_izni === 'reddedildi');
+      }
+    }
+
+    return Boolean(cihazDurumu && cihazDurumu.konum_izni === 'reddedildi');
   };
 
   const gpsDurumunuHeartbeatIleBildir = (
     durum: CihazGpsDurumu,
     zorlaGonder: boolean = false
   ) => {
+    // Sekme arka plandayken asla 'reddedildi' gönderme
+    if (durum.konum_izni === 'reddedildi' && !sekmeOnPlandaMi()) {
+      return;
+    }
+
     gpsDurumuRef.current = durum;
     const degistiMi = !gpsDurumuAyniMi(sonGonderilenGpsRef.current, durum);
     if (!degistiMi && !zorlaGonder) return;
@@ -231,17 +276,11 @@ export function useKuryeKonumYayini({
       onKonumTakibiDurduRef.current?.(sebep);
     };
 
-    const gpsKapaliVeyaIzinYokUygula = (yedekDurum: CihazGpsDurumu, uyariMesaji: string) => {
-      const gercekDurum = guncelGpsDurumunuOku(yedekDurum);
+    const gpsServisKapaliUygula = (uyariMesaji: string) => {
+      if (!sekmeOnPlandaMi()) return;
       setYayinAktif(false);
-      setHataMesaji(
-        gercekDurum.konum_izni === 'reddedildi'
-          ? 'Konum izni kapalı görünüyor. Canlı takip için konum iznini açınız (oturumunuz çevrimiçi kalır).'
-          : uyariMesaji
-      );
-      if (!gercekDurum.gps_acik_mi) {
-        gpsDurumunuHeartbeatIleBildir(gercekDurum, false);
-      }
+      setHataMesaji(uyariMesaji);
+      gpsDurumunuHeartbeatIleBildir(GPS_SERVIS_KAPALI_DURUMU, false);
     };
 
     const konumGuncelle = (
@@ -252,15 +291,6 @@ export function useKuryeKonumYayini({
       zorlaGonder: boolean = false
     ) => {
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
-
-      const cihazDurumu = androidKonumDurumuOku();
-      if (cihazDurumu && !cihazDurumu.gps_acik_mi) {
-        gpsKapaliVeyaIzinYokUygula(
-          cihazDurumu,
-          'Konum servisi kapalı görünüyor. Lütfen cihaz konumunu açınız.'
-        );
-        return;
-      }
 
       if (
         !Number.isFinite(enlem) ||
@@ -273,6 +303,10 @@ export function useKuryeKonumYayini({
         return;
       }
 
+      const simdi = Date.now();
+      sonBasariliKonumZamaniRef.current = simdi;
+      sonHataKoduBirMiRef.current = false;
+
       const konumKaydi = {
         enlem,
         boylam,
@@ -282,14 +316,13 @@ export function useKuryeKonumYayini({
       };
       sonGercekKonumRef.current = konumKaydi;
 
-      const aktifGpsDurumu = cihazDurumu ?? GPS_ACIK_DURUMU;
-      gpsDurumuRef.current = aktifGpsDurumu;
-      const gpsDegisti = !gpsDurumuAyniMi(sonGonderilenGpsRef.current, aktifGpsDurumu);
+      // Konum başarıyla alındığında GPS/izin durumunu anında sıfırla
+      gpsDurumuRef.current = GPS_ACIK_DURUMU;
+      const gpsDegisti = !gpsDurumuAyniMi(sonGonderilenGpsRef.current, GPS_ACIK_DURUMU);
 
-      const simdi = Date.now();
       if (!zorlaGonder && !gpsDegisti && simdi - sonGonderimZamaniRef.current < 5000) return;
       sonGonderimZamaniRef.current = simdi;
-      sonGonderilenGpsRef.current = aktifGpsDurumu;
+      sonGonderilenGpsRef.current = GPS_ACIK_DURUMU;
 
       setSonKonum({ enlem, boylam });
       setYayinAktif(true);
@@ -308,7 +341,7 @@ export function useKuryeKonumYayini({
         dogrulukM: konumKaydi.dogrulukM,
         tamamlandiMi: false,
         aktifSiparisIdleri: tasinanPaketIdleriRef.current,
-        gpsDurumu: aktifGpsDurumu
+        gpsDurumu: GPS_ACIK_DURUMU
       });
     };
 
@@ -326,44 +359,71 @@ export function useKuryeKonumYayini({
     };
 
     const gpsHatasiIsle = (err: GeolocationPositionError) => {
-      if (err.code === err.PERMISSION_DENIED) {
-        gpsKapaliVeyaIzinYokUygula(
-          GPS_IZIN_REDDEDILDI_DURUMU,
-          'Konum izni kapalı görünüyor. Canlı takip için konum iznini açınız (oturumunuz çevrimiçi kalır).'
-        );
+      if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
+
+      // Arka plandayken gelen geçici watchPosition / zaman aşımı / izin hatalarında hemen 'reddedildi' yazma
+      if (!sekmeOnPlandaMi()) {
         return;
       }
 
+      if (err.code === 1) {
+        const hataZamani = Date.now();
+        void kaliciIzinReddiDogrula().then((gercekKaliciRet) => {
+          if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
+          if (!sekmeOnPlandaMi()) return;
+          // Hata anından sonra taze konum geldiyse bu hatayı yoksay
+          if (sonBasariliKonumZamaniRef.current >= hataZamani) return;
+
+          if (!gercekKaliciRet) {
+            const cihazDurumu = androidKonumDurumuOku();
+            if (cihazDurumu && cihazDurumu.konum_izni === 'kapali') {
+              gpsServisKapaliUygula(
+                'Konum servisi kapalı görünüyor. Lütfen cihaz konumunu açınız.'
+              );
+            } else {
+              setHataMesaji('Cihaz GPS sinyali bekleniyor. Lütfen konum iznini kontrol ediniz.');
+            }
+            return;
+          }
+
+          sonHataKoduBirMiRef.current = true;
+          setYayinAktif(false);
+          setHataMesaji(
+            'Konum izni kapalı görünüyor. Canlı takip için konum iznini açınız (oturumunuz çevrimiçi kalır).'
+          );
+          gpsDurumunuHeartbeatIleBildir(GPS_IZIN_REDDEDILDI_DURUMU, false);
+        });
+        return;
+      }
+
+      // Android native köprüsü cihazın konum servisinin kapalı olduğunu kesin bildiriyorsa 'kapali' gönder
       const cihazDurumu = androidKonumDurumuOku();
-      if (cihazDurumu && !cihazDurumu.gps_acik_mi) {
-        gpsKapaliVeyaIzinYokUygula(
-          cihazDurumu,
+      if (cihazDurumu && cihazDurumu.konum_izni === 'kapali') {
+        gpsServisKapaliUygula(
           'Konum servisi kapalı görünüyor. Lütfen cihaz konumunu açınız.'
         );
         return;
       }
 
-      if (err.code === err.POSITION_UNAVAILABLE) {
-        gpsKapaliVeyaIzinYokUygula(
-          GPS_SERVIS_KAPALI_DURUMU,
-          'Konum servisi kapalı veya GPS sinyali alınamıyor.'
-        );
+      if (err.code === 2) {
+        setHataMesaji('Konum servisi kapalı veya GPS sinyali alınamıyor.');
         return;
       }
 
+      // Tek seferlik zaman aşımı (code === 3) için asla 'reddedildi' veya gps_acik_mi: false yazma
       setHataMesaji('Cihaz GPS sinyali bekleniyor. Lütfen konum iznini açınız.');
     };
 
-    // Açılışta veya ayar ekranından dönüşte mevcut cihaz GPS/izin durumunu anında bildir
+    // Açılışta veya ayar ekranından dönüşte yalnızca kesin 'kapali' (konum servisi kapalı) durumunu hemen bildir;
+    // 'reddedildi' için mutlaka error.code === 1 + permissions.query('denied') çift kontrolü bekle.
     const baslangicCihazDurumu = androidKonumDurumuOku();
-    if (baslangicCihazDurumu && !baslangicCihazDurumu.gps_acik_mi) {
-      gpsKapaliVeyaIzinYokUygula(
-        baslangicCihazDurumu,
+    if (baslangicCihazDurumu && baslangicCihazDurumu.konum_izni === 'kapali' && sekmeOnPlandaMi()) {
+      gpsServisKapaliUygula(
         'Konum servisi kapalı görünüyor. Lütfen cihaz konumunu açınız.'
       );
     }
 
-    // Tarayıcı ortamında izin değişimini anlık yakala
+    // Tarayıcı ortamında izin 'granted' olduğunda sıfırlamayı yakala
     if (
       !baslangicCihazDurumu &&
       typeof navigator !== 'undefined' &&
@@ -375,19 +435,13 @@ export function useKuryeKonumYayini({
         .then((status) => {
           if (!devrede) return;
           izinNesnesi = status;
-          const izinDurumunuUygula = () => {
+          status.onchange = () => {
             if (!devrede || androidKonumDurumuOku()) return;
-            if (status.state === 'denied') {
-              gpsKapaliVeyaIzinYokUygula(
-                GPS_IZIN_REDDEDILDI_DURUMU,
-                'Konum izni kapalı görünüyor. Canlı takip için konum iznini açınız.'
-              );
-            } else if (status.state === 'granted') {
+            if (status.state === 'granted') {
+              sonHataKoduBirMiRef.current = false;
               gpsDurumuRef.current = GPS_ACIK_DURUMU;
             }
           };
-          izinDurumunuUygula();
-          status.onchange = izinDurumunuUygula;
         })
         .catch(() => {});
     }
@@ -421,9 +475,8 @@ export function useKuryeKonumYayini({
       if (!devrede || !nobetAcikRef.current || moladaMiRef.current) return;
 
       const cihazDurumu = androidKonumDurumuOku();
-      if (cihazDurumu && !cihazDurumu.gps_acik_mi) {
-        gpsKapaliVeyaIzinYokUygula(
-          cihazDurumu,
+      if (cihazDurumu && cihazDurumu.konum_izni === 'kapali' && sekmeOnPlandaMi()) {
+        gpsServisKapaliUygula(
           'Konum servisi kapalı görünüyor. Lütfen cihaz konumunu açınız.'
         );
         return;
