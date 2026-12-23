@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -596,6 +597,34 @@ public class MainActivity extends Activity {
                 arkaPlanKonumIzniIstendiBuOturum = false;
                 aktivite.gerekliIzinleriIste();
             });
+        }
+
+        @JavascriptInterface
+        public String konumDurumuOku() {
+            boolean izinVar = aktivite.onPlanKonumIzniVarMi();
+            boolean servisAcik = false;
+            try {
+                LocationManager yonetici = (LocationManager) aktivite.getSystemService(Context.LOCATION_SERVICE);
+                if (yonetici != null) {
+                    boolean gps = yonetici.isProviderEnabled(LocationManager.GPS_PROVIDER);
+                    boolean ag = yonetici.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        servisAcik = yonetici.isLocationEnabled() && (gps || ag);
+                    } else {
+                        servisAcik = gps || ag;
+                    }
+                }
+            } catch (Exception ignored) {
+                servisAcik = false;
+            }
+            boolean gpsAcikMi = izinVar && servisAcik;
+            String konumIzni = !izinVar ? "reddedildi" : (!servisAcik ? "kapali" : "verildi");
+            String durumMesaji = !izinVar
+                ? "İzin reddedildi"
+                : (!servisAcik ? "Konum servisi kapalı" : "");
+            return "{\"gps_acik_mi\":" + gpsAcikMi
+                + ",\"konum_izni\":\"" + konumIzni
+                + "\",\"gps_durum_mesaji\":\"" + durumMesaji + "\"}";
         }
 
         @JavascriptInterface

@@ -92,6 +92,8 @@ public class DinleyiciServisi extends Service {
     private volatile boolean agKayitliMi = false;
     private long sonKonumGonderimZamaniMs = 0L;
     private long sonProfilSinyalZamaniMs = 0L;
+    private volatile Boolean sonGonderilenGpsAcikMi = null;
+    private volatile String sonGonderilenKonumIzni = "";
     private final Set<String> bilinenSiparisler = new HashSet<>();
     private final Set<String> bilinenIptaller = new HashSet<>();
     private final Map<String, String> sonZamanHaritasi = new HashMap<>();
@@ -535,6 +537,38 @@ public class DinleyiciServisi extends Service {
             || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean konumSaglayiciAcikMi() {
+        try {
+            LocationManager yonetici = konumYoneticisi != null
+                ? konumYoneticisi
+                : (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (yonetici == null) return false;
+            boolean gps = yonetici.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            boolean ag = yonetici.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return yonetici.isLocationEnabled() && (gps || ag);
+            }
+            return gps || ag;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void konumDurumDegisiminiHemenBildir() {
+        if (zamanlayici == null || zamanlayici.isShutdown()) return;
+        zamanlayici.execute(() -> {
+            try {
+                SharedPreferences tercihler = getSharedPreferences(MainActivity.TERCIH_ADI, MODE_PRIVATE);
+                String aktifId = tercihler.getString(MainActivity.ANAHTAR_KURYE_ID, "");
+                boolean gorevde = tercihler.getBoolean(MainActivity.ANAHTAR_GOREVDE, true);
+                if (aktifId != null && !aktifId.trim().isEmpty() && gorevde) {
+                    kuryeArkaPlanSinyaliGonder(tercihler, aktifId.trim());
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     private void konumTakibiniBaslat() {
         if (!konumIzniVarMi()) return;
 
@@ -587,11 +621,13 @@ public class DinleyiciServisi extends Service {
                     public void onProviderEnabled(String saglayici) {
                         konumTakibiAktif = false;
                         konumTakibiniBaslat();
+                        konumDurumDegisiminiHemenBildir();
                     }
 
                     @Override
                     public void onProviderDisabled(String saglayici) {
                         konumTakibiAktif = false;
+                        konumDurumDegisiminiHemenBildir();
                     }
                 };
 
@@ -757,8 +793,20 @@ public class DinleyiciServisi extends Service {
     }
 
     private void kuryeArkaPlanSinyaliGonder(SharedPreferences tercihler, String kuryeId) {
+        boolean izinVar = konumIzniVarMi();
+        boolean servisAcik = konumSaglayiciAcikMi();
+        boolean gpsAcikMi = izinVar && servisAcik;
+        String konumIzni = !izinVar ? "reddedildi" : (!servisAcik ? "kapali" : "verildi");
+        String gpsDurumMesaji = !izinVar
+            ? "İzin reddedildi"
+            : (!servisAcik ? "Konum servisi kapalı" : "");
+
+        boolean gpsDurumuDegisti = sonGonderilenGpsAcikMi == null
+            || sonGonderilenGpsAcikMi.booleanValue() != gpsAcikMi
+            || !konumIzni.equals(sonGonderilenKonumIzni);
+
         long simdiMs = System.currentTimeMillis();
-        if (simdiMs - sonKonumGonderimZamaniMs < 5500L) {
+        if (!gpsDurumuDegisti && simdiMs - sonKonumGonderimZamaniMs < 5500L) {
             return;
         }
         sonKonumGonderimZamaniMs = simdiMs;
@@ -790,7 +838,10 @@ public class DinleyiciServisi extends Service {
                 .put("musait_mi", !yoldaMi && !molada)
                 .put("molada_mi", molada)
                 .put("gorevde_mi", !molada)
-                .put("gps_aktif_mi", !molada)
+                .put("gps_aktif_mi", !molada && gpsAcikMi)
+                .put("gps_acik_mi", gpsAcikMi)
+                .put("konum_izni", konumIzni)
+                .put("gps_durum_mesaji", gpsDurumMesaji)
                 .put("tamamlandi_mi", false)
                 .put("batarya_yuzde", bataryaYuzdesiOku())
                 .put("son_durum_zamani", simdiIso)
@@ -799,7 +850,7 @@ public class DinleyiciServisi extends Service {
                 .put("guncellenme_zamani", simdiIso);
 
             boolean konumGonderildi = false;
-            if (!molada) {
+            if (!molada && gpsAcikMi) {
                 Location konum = guncelKonumGetir();
                 if (konumGecerliMi(konum)) {
                     float hamHiz = konum.hasSpeed() ? konum.getSpeed() : 0f;
@@ -824,11 +875,24 @@ public class DinleyiciServisi extends Service {
                 return;
             }
 
+            sonGonderilenGpsAcikMi = gpsAcikMi;
+            sonGonderilenKonumIzni = konumIzni;
+
+            String durumMetni;
+            if (molada) {
+                durumMetni = " • Molada (Çevrimiçi)";
+            } else if (!izinVar) {
+                durumMetni = " • Konum izni reddedildi";
+            } else if (!servisAcik) {
+                durumMetni = " • GPS kapalı";
+            } else if (konumGonderildi) {
+                durumMetni = " • Arka plan GPS aktif";
+            } else {
+                durumMetni = " • Çevrimiçi takip aktif";
+            }
+
             bildirimMetniniGuncelle(
-                (kuryeAdi != null && !kuryeAdi.trim().isEmpty() ? kuryeAdi.trim() : "Kurye")
-                    + (molada
-                        ? " • Molada (Çevrimiçi)"
-                        : (konumGonderildi ? " • Arka plan GPS aktif" : " • Çevrimiçi takip aktif"))
+                (kuryeAdi != null && !kuryeAdi.trim().isEmpty() ? kuryeAdi.trim() : "Kurye") + durumMetni
             );
 
             if (simdiMs - sonProfilSinyalZamaniMs >= 18000L) {

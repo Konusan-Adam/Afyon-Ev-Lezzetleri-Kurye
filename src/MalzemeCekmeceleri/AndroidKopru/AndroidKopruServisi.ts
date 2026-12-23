@@ -10,8 +10,17 @@ export interface AfyonKuryeAndroidKopru {
   pilMuafiyetiVarMi?: () => boolean;
   pilOptimizasyonuIste?: () => void;
   konumIzniIste?: () => void;
+  konumDurumuOku?: () => string;
   uygulamaSurumu?: () => string;
   apkGuncelleIndirVeKur?: (indirmeUrl: string) => void;
+}
+
+export type KonumIzniDurumu = 'verildi' | 'reddedildi' | 'kapali';
+
+export interface CihazGpsDurumu {
+  gps_acik_mi: boolean;
+  konum_izni: KonumIzniDurumu;
+  gps_durum_mesaji: string;
 }
 
 export interface AndroidUygulamaBilgisi {
@@ -142,6 +151,38 @@ export function androidKonumIzniIste(): void {
     kopruGetir()?.konumIzniIste?.();
   } catch {
     // Tarayıcı ortamında sessiz geçiş
+  }
+}
+
+export function androidKonumDurumuOku(): CihazGpsDurumu | null {
+  try {
+    const kopru = kopruGetir();
+    if (typeof kopru?.konumDurumuOku !== 'function') return null;
+    const ham = kopru.konumDurumuOku();
+    if (!ham) return null;
+    const veri = JSON.parse(ham);
+    const izin: KonumIzniDurumu =
+      veri.konum_izni === 'verildi' || veri.konum_izni === 'reddedildi' || veri.konum_izni === 'kapali'
+        ? veri.konum_izni
+        : veri.gps_acik_mi
+          ? 'verildi'
+          : 'kapali';
+    const gpsAcikMi = Boolean(veri.gps_acik_mi) && izin === 'verildi';
+    const durumMesaji =
+      typeof veri.gps_durum_mesaji === 'string'
+        ? veri.gps_durum_mesaji
+        : gpsAcikMi
+          ? ''
+          : izin === 'reddedildi'
+            ? 'İzin reddedildi'
+            : 'Konum servisi kapalı';
+    return {
+      gps_acik_mi: gpsAcikMi,
+      konum_izni: izin,
+      gps_durum_mesaji: durumMesaji
+    };
+  } catch {
+    return null;
   }
 }
 

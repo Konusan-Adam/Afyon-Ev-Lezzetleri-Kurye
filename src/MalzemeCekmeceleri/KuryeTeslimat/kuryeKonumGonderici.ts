@@ -3,6 +3,10 @@ import {
   mariaDbBelgeKaydet,
   mariaDbSorgula
 } from '@/src/veritabani/MariaDbIstemcisi';
+import {
+  androidKonumDurumuOku,
+  type CihazGpsDurumu
+} from '@/src/MalzemeCekmeceleri/AndroidKopru/AndroidKopruServisi';
 
 export type KuryeHaritaDurumu = 'bosta' | 'yolda' | 'molada' | 'cevrimdisi';
 
@@ -20,6 +24,7 @@ export interface KuryeKonumGonderiVerisi {
   tamamlandiMi?: boolean;
   /** Yalnızca kuryenin gerçekten teslim aldığı / taşıdığı ('yolda' / 'kuryede') sipariş kimlikleri */
   aktifSiparisIdleri?: string[];
+  gpsDurumu?: CihazGpsDurumu;
 }
 
 export interface KuryeBaslangicSenkronSonucu {
@@ -230,12 +235,24 @@ function durumAlanlariOlustur(
   };
 }
 
+function gpsDurumAlanlariniGetir(gpsDurumu?: CihazGpsDurumu): CihazGpsDurumu {
+  if (gpsDurumu) return gpsDurumu;
+  const cihazDurumu = androidKonumDurumuOku();
+  if (cihazDurumu) return cihazDurumu;
+  return {
+    gps_acik_mi: true,
+    konum_izni: 'verildi',
+    gps_durum_mesaji: ''
+  };
+}
+
 export async function kuryeNobetDurumunuKaydet(
   kuryeId: string,
   hedefDurum: KuryeHaritaDurumu,
   secenekler?: {
     siparisId?: string | null;
     keepalive?: boolean;
+    gpsDurumu?: CihazGpsDurumu;
   }
 ): Promise<boolean> {
   const temizKuryeId = String(kuryeId || '').trim();
@@ -251,6 +268,15 @@ export async function kuryeNobetDurumunuKaydet(
     gecerliDurum === 'yolda' || gecerliDurum === 'cevrimdisi' ? temizSiparisId : null,
     simdi
   );
+  const cozulmusGps = secenekler?.gpsDurumu ?? androidKonumDurumuOku();
+  const gpsAlanlari = cozulmusGps
+    ? {
+        gps_acik_mi: cozulmusGps.gps_acik_mi,
+        konum_izni: cozulmusGps.konum_izni,
+        gps_durum_mesaji: cozulmusGps.gps_durum_mesaji,
+        gps_aktif_mi: Boolean(konumAlanlari.gps_aktif_mi) && cozulmusGps.gps_acik_mi
+      }
+    : {};
 
   const istekSecenekleri = secenekler?.keepalive ? { keepalive: true } : undefined;
 
@@ -269,7 +295,8 @@ export async function kuryeNobetDurumunuKaydet(
         {
           id: temizKuryeId,
           kurye_id: temizKuryeId,
-          ...konumAlanlari
+          ...konumAlanlari,
+          ...gpsAlanlari
         },
         true,
         istekSecenekleri
@@ -301,6 +328,7 @@ export async function kuryeKonumunuKaydet(
   const guncelTarih = new Date().toISOString();
   const ilkTasinanSiparisId = ilkGecerliSiparisIdAl(veri.aktifSiparisIdleri);
   const aktifDurum: KuryeHaritaDurumu = ilkTasinanSiparisId ? 'yolda' : 'bosta';
+  const gpsDurum = gpsDurumAlanlariniGetir(veri.gpsDurumu);
 
   const konumPaketi = {
     id: temizKuryeId,
@@ -320,7 +348,10 @@ export async function kuryeKonumunuKaydet(
     cevrimici_mi: true,
     musait_mi: !ilkTasinanSiparisId,
     molada_mi: false,
-    gps_aktif_mi: true,
+    gps_aktif_mi: gpsDurum.gps_acik_mi,
+    gps_acik_mi: gpsDurum.gps_acik_mi,
+    konum_izni: gpsDurum.konum_izni,
+    gps_durum_mesaji: gpsDurum.gps_durum_mesaji,
     gorevde_mi: true,
     tamamlandi_mi: veri.tamamlandiMi === true,
     son_sinyal_zamani: guncelTarih,
@@ -351,6 +382,7 @@ export async function kuryeHeartbeatGonder(
     aracTipi?: string;
     plaka?: string;
     moladaMi?: boolean;
+    gpsDurumu?: CihazGpsDurumu;
   }
 ): Promise<boolean> {
   const temizKuryeId = String(kuryeId || '').trim();
@@ -364,6 +396,14 @@ export async function kuryeHeartbeatGonder(
     : molada
       ? 'molada'
       : 'bosta';
+  const cozulmusGps = profilBilgisi?.gpsDurumu ?? androidKonumDurumuOku();
+  const gpsAlanlari = cozulmusGps
+    ? {
+        gps_acik_mi: cozulmusGps.gps_acik_mi,
+        konum_izni: cozulmusGps.konum_izni,
+        gps_durum_mesaji: cozulmusGps.gps_durum_mesaji
+      }
+    : {};
 
   try {
     const sonuc = await mariaDbBelgeKaydet(
@@ -382,7 +422,8 @@ export async function kuryeHeartbeatGonder(
         musait_mi: !ilkTasinanSiparisId && !molada,
         molada_mi: molada,
         gorevde_mi: !molada,
-        gps_aktif_mi: !molada,
+        gps_aktif_mi: !molada && (cozulmusGps ? cozulmusGps.gps_acik_mi : true),
+        ...gpsAlanlari,
         tamamlandi_mi: false,
         siparis_id: ilkTasinanSiparisId || null,
         son_sinyal_zamani: guncelTarih,
