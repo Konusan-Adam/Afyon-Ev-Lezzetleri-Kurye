@@ -827,42 +827,82 @@ export function mariaDbAktifSiparislerDinle<T = any>(
   const kayitHaritasi = new Map<string, any>();
   let sonZaman = secenekler.sonZaman;
   let ilkYanitAlindi = false;
+  let sorguSayaci = 0;
   const hedefKoleksiyon = secenekler.koleksiyon || 'siparisler';
+  const yetkiliMi = secenekler.yetkiliMi !== false;
+  const maksSayisi = Math.max(1, Number(secenekler.maks) || 80);
+
+  const yedekTamListeCek = async (): Promise<any[] | null> => {
+    try {
+      const ham = await mariaDbKoleksiyonGetir<any>(hedefKoleksiyon, maksSayisi, { yetkiliMi });
+      if (!Array.isArray(ham)) return null;
+      return ham.filter((k) => {
+        if (secenekler.mutfakId && String(k?.mutfak_id || '') !== secenekler.mutfakId) {
+          return false;
+        }
+        if (secenekler.subeId && String(k?.sube_id || '') !== secenekler.subeId) {
+          return false;
+        }
+        return true;
+      });
+    } catch {
+      return null;
+    }
+  };
 
   return pollingBaslat(
     hedefKoleksiyon,
     async () => {
+      sorguSayaci += 1;
+      // Saat/dilim kayması nedeniyle paket kaçırmamak için her 4 sorguda bir tam doğrulama yap
+      const tamYenilemeTuru = ilkYanitAlindi && sorguSayaci % 4 === 0;
+      const kullanilanSonZaman = tamYenilemeTuru ? undefined : sonZaman;
+
       const sonuc = await mariaDbAktifSiparislerGetir<T>({
         ...secenekler,
-        sonZaman
+        sonZaman: kullanilanSonZaman
       });
 
+      let islenecekVeriler: any[] | null = null;
+
       if (!sonuc.basarili) {
-        if (hataGeriCagirim) {
-          hataGeriCagirim(
-            sonuc.mesaj || sonBaglantiHatasi || 'Aktif siparişler sunucudan yüklenemedi.'
-          );
+        const yedekVeriler = await yedekTamListeCek();
+        if (yedekVeriler !== null) {
+          islenecekVeriler = yedekVeriler;
+          sonZaman = undefined;
+        } else {
+          if (hataGeriCagirim) {
+            hataGeriCagirim(
+              sonuc.mesaj || sonBaglantiHatasi || 'Aktif siparişler sunucudan yüklenemedi.'
+            );
+          }
+          return;
         }
-        return;
+      } else {
+        if (sonuc.sonZaman) {
+          sonZaman = sonuc.sonZaman;
+        }
+
+        // degisiklik_var === false döndüğünde mevcut listeyi koru ve gereksiz UI yenilemesi yapma
+        if (ilkYanitAlindi && !tamYenilemeTuru && !sonuc.degisiklikVar) {
+          return;
+        }
+
+        islenecekVeriler = sonuc.veriler as any[];
       }
 
-      if (sonuc.sonZaman) {
-        sonZaman = sonuc.sonZaman;
+      if (tamYenilemeTuru && islenecekVeriler.length > 0) {
+        kayitHaritasi.clear();
       }
 
-      // degisiklik_var === false döndüğünde mevcut listeyi koru ve gereksiz UI yenilemesi yapma
-      if (ilkYanitAlindi && !sonuc.degisiklikVar) {
-        return;
-      }
-
-      for (const kayit of sonuc.veriler as any[]) {
+      for (const kayit of islenecekVeriler) {
         const anahtar = String(kayit?.id || kayit?.siparis_kodu || kayit?.siparisKodu || '').trim();
         if (!anahtar) continue;
         const onceki = kayitHaritasi.get(anahtar) || {};
         kayitHaritasi.set(anahtar, { ...onceki, ...kayit });
       }
 
-      if (ilkYanitAlindi && sonuc.veriler.length === 0) {
+      if (ilkYanitAlindi && islenecekVeriler.length === 0) {
         return;
       }
       ilkYanitAlindi = true;

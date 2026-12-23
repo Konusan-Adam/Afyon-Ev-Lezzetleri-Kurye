@@ -140,6 +140,39 @@ export function turkPlakaGecerliMi(hamPlaka: string): boolean {
   return /^(0[1-9]|[1-7][0-9]|8[01])\s*[A-Z]{1,3}\s*\d{2,4}$/.test(temiz);
 }
 
+export function siparisSahipsizMi(siparisKuryeId: any): boolean {
+  if (!siparisKuryeId) return true;
+  const s = String(siparisKuryeId).trim().toLowerCase();
+  return s === '' || s === 'null' || s === 'undefined' || s === '0';
+}
+
+export function kuryeKimligiEslesiyorMu(
+  kayitKuryeId: any,
+  hedefKuryeId: string,
+  kuryeTelefon?: string
+): boolean {
+  if (!kayitKuryeId || !hedefKuryeId) return false;
+  const s = String(kayitKuryeId).trim();
+  const h = String(hedefKuryeId).trim();
+  if (s === h || s.toLowerCase() === h.toLowerCase()) return true;
+  const sRak = s.replace(/\D/g, '');
+  const hRak = h.replace(/\D/g, '');
+  if (sRak && hRak) {
+    if (sRak === hRak) return true;
+    if (sRak.length >= 10 && hRak.endsWith(sRak.slice(-10))) return true;
+    if (hRak.length >= 10 && sRak.endsWith(hRak.slice(-10))) return true;
+  }
+  if (kuryeTelefon) {
+    const tRak = kuryeTelefon.replace(/\D/g, '');
+    if (sRak && tRak) {
+      if (sRak === tRak) return true;
+      if (sRak.length >= 10 && tRak.endsWith(sRak.slice(-10))) return true;
+      if (tRak.length >= 10 && sRak.endsWith(tRak.slice(-10))) return true;
+    }
+  }
+  return false;
+}
+
 function telefonTemizle(tel: string): string {
   const rakamlar = String(tel || '').replace(/\D/g, '');
   if (rakamlar.startsWith('90') && rakamlar.length === 12) {

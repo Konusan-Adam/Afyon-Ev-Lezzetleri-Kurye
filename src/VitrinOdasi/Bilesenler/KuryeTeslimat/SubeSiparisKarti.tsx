@@ -10,6 +10,7 @@ import {
   Store
 } from 'lucide-react';
 import { SubeSiparisi } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/SubeSiparisServisi';
+import { kuryeKimligiEslesiyorMu } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 export interface SubeSiparisKartiProps {
   siparis: SubeSiparisi;
@@ -60,7 +61,7 @@ export const SubeSiparisKarti: React.FC<SubeSiparisKartiProps> = ({
     (siparis as any).pin;
   const pinKodu = hamPin !== undefined && hamPin !== null ? String(hamPin).trim() : '';
   const durum = (siparis.durum || '').toLowerCase();
-  const benimUzerimde = siparis.kurye_id === kuryeId;
+  const benimUzerimde = kuryeKimligiEslesiyorMu(siparis.kurye_id, kuryeId);
   const yoldaMi = durum === 'yolda' || durum === 'kuryede';
 
   const handleKabulEt = async () => {

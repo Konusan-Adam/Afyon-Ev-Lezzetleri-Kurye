@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CANLI_POLLING_MS,
   mariaDbAktifSiparislerDinle,
+  mariaDbKoleksiyonGetir,
   mariaDbSorguDinle,
   mariaDbSorgula
 } from '@/src/veritabani/MariaDbIstemcisi';
@@ -14,6 +15,7 @@ import {
   kuryeZamanAsimiKontrolEt
 } from './KuryePinServisi';
 import { yerelTamamlananSiparisleriGetir } from './YerelHakedisDeposu';
+import { kuryeKimligiEslesiyorMu, siparisSahipsizMi } from './kuryeKimlikServisi';
 
 export const useKuryeCanliPaketler = (
   kuryeId: string,
@@ -99,13 +101,49 @@ export const useKuryeCanliPaketler = (
       );
     }
 
-    // Aktif paket havuzu tüm tabloyu çekmek yerine islem=aktif_siparisler_getir (son_zaman ile) ve arka planda kesintisiz dinlenir
+    const dogrudanAktifHavuzuCek = async () => {
+      try {
+        const liste = await mariaDbKoleksiyonGetir<any>('siparisler', 80, { yetkiliMi: true });
+        if (Array.isArray(liste) && liste.length > 0) {
+          aktifHavuzRef.current = liste.filter((s) => {
+            const d = String(s?.durum || '').toLowerCase();
+            const a = String(s?.asama || '').toLowerCase();
+            return (
+              d === 'paketlendi' ||
+              d === 'teslime_hazir' ||
+              d === 'yolda' ||
+              d === 'kuryede' ||
+              a === 'paketlendi' ||
+              a === 'kurye_geliyor' ||
+              a === 'kuryede'
+            );
+          });
+          listeleriBirlestir();
+        }
+      } catch (err) {
+        console.warn('Doğrudan aktif paket havuzu sorgu uyarısı:', err);
+      }
+    };
+
+    // İlk anda doğrudan sorgu ile anında havuzu doldur
+    dogrudanAktifHavuzuCek();
+
+    // Aktif paket havuzu tüm açık ve kuryedeki işleri kapsar; kurye_id filtresi verilmez böylece sahipsiz işler de gelir
     const aktifHavuzAbonelik = mariaDbAktifSiparislerDinle<any>(
-      { koleksiyon: 'siparisler', kuryeId, maks: 60 },
+      { koleksiyon: 'siparisler', maks: 80 },
       (liste) => {
         aktifHavuzRef.current = (liste || []).filter((s) => {
           const d = String(s?.durum || '').toLowerCase();
-          return d === 'paketlendi' || d === 'teslime_hazir' || d === 'yolda' || d === 'kuryede';
+          const a = String(s?.asama || '').toLowerCase();
+          return (
+            d === 'paketlendi' ||
+            d === 'teslime_hazir' ||
+            d === 'yolda' ||
+            d === 'kuryede' ||
+            a === 'paketlendi' ||
+            a === 'kurye_geliyor' ||
+            a === 'kuryede'
+          );
         });
         listeleriBirlestir();
       },
@@ -123,6 +161,7 @@ export const useKuryeCanliPaketler = (
     }, 30000);
 
     const yerelDurumDinle = () => {
+      dogrudanAktifHavuzuCek();
       listeleriBirlestir();
     };
     const hakedisDinle = () => {
@@ -200,14 +239,14 @@ export const useKuryeCanliPaketler = (
 
     if (!hazirMi || tamamlandiMi) return false;
 
-    const sahipsiz = !p.kurye_id || p.kurye_id === '';
-    const benimUzerimde = p.kurye_id === kuryeId;
+    const sahipsiz = siparisSahipsizMi(p.kurye_id);
+    const benimUzerimde = kuryeKimligiEslesiyorMu(p.kurye_id, kuryeId, kuryeTelefon);
     return sahipsiz || benimUzerimde;
   });
 
   const teslimEdilenler = paketler.filter((p) => {
     const tamamlandi = p.asama === 'teslim_edildi' || p.durum === 'teslim_edildi';
-    return tamamlandi && p.kurye_id === kuryeId;
+    return tamamlandi && kuryeKimligiEslesiyorMu(p.kurye_id, kuryeId, kuryeTelefon);
   });
 
   return { paketler, aktifPaketler, teslimEdilenler, yukleniyor, paketiAl, paketiTeslimAldiBildir, teslimEt, paketiIptalEt };

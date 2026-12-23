@@ -3,6 +3,7 @@ import { CANLI_POLLING_MS, mariaDbAktifSiparislerDinle } from '@/src/veritabani/
 import { kuryeZiliCal, kuryeZiliSustur } from './KuryeZilServisi';
 import { kuryeTeslimZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimZili';
 import { sekmeAlarmiDurdur } from '@/src/MalzemeCekmeceleri/SekmeAlarmi';
+import { siparisSahipsizMi } from './kuryeKimlikServisi';
 
 export interface YeniPaketBildirimi {
   id: string;
@@ -76,12 +77,13 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
     let abonelikDurdur = () => {};
     if (!paylasimliListeAktif) {
       abonelikDurdur = mariaDbAktifSiparislerDinle<any>(
-        { koleksiyon: 'siparisler', kuryeId, maks: 40 },
+        { koleksiyon: 'siparisler', maks: 60 },
         (tumAktif) => {
           if (!Array.isArray(tumAktif)) return;
           const liste = tumAktif.filter((s) => {
             const d = String(s?.durum || '').toLowerCase();
-            return d === 'paketlendi' || d === 'teslime_hazir';
+            const a = String(s?.asama || '').toLowerCase();
+            return d === 'paketlendi' || d === 'teslime_hazir' || a === 'paketlendi' || a === 'teslime_hazir';
           });
 
           if (ilkYukleme.current) {
@@ -93,8 +95,8 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
           }
 
           const yeniHazirlar = liste.filter((s) => {
-            const sahipsizMi = !s.kurye_id || s.kurye_id === '';
-            return sahipsizMi && !bilinenPaketIdleri.current.has(s.id);
+            const sahipsiz = siparisSahipsizMi(s?.kurye_id);
+            return sahipsiz && !bilinenPaketIdleri.current.has(s.id);
           });
 
           if (yeniHazirlar.length > 0) {
@@ -134,7 +136,7 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
 
     const yeniHazirlar = paketlenenler.filter((s) => {
       const anahtar = s.id || s.siparis_kodu;
-      const sahipsizMi = !s.kurye_id || s.kurye_id === '';
+      const sahipsizMi = siparisSahipsizMi(s.kurye_id);
       return anahtar && sahipsizMi && !bilinenPaketIdleri.current.has(anahtar);
     });
 

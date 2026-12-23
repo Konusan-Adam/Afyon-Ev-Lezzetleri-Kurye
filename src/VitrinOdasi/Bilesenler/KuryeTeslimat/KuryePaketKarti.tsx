@@ -10,6 +10,7 @@ import {
   Store,
   XCircle
 } from 'lucide-react';
+import { kuryeKimligiEslesiyorMu } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 export interface KuryePaketKartiProps {
   paket: any;
@@ -63,7 +64,7 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   const durum = (paket.durum || '').toLowerCase();
   const asama = (paket.asama || '').toLowerCase();
 
-  const benimUzerimde = paket.kurye_id === kuryeId;
+  const benimUzerimde = kuryeKimligiEslesiyorMu(paket.kurye_id, kuryeId);
   const mutfaktanAlindi =
     durum === 'yolda' ||
     durum === 'kuryede' ||
