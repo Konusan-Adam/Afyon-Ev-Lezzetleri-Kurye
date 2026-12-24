@@ -19,6 +19,7 @@ import { KuryeZilAyarModali } from '../Bilesenler/KuryeTeslimat/KuryeZilAyarModa
 import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/KuryeAltMenu';
 import { KuryeAyarlarModali } from '../Bilesenler/KuryeTeslimat/KuryeAyarlarModali';
 import { KuryeBelgelerModali } from '../Bilesenler/KuryeTeslimat/KuryeBelgelerModali';
+import { KuryeEpostaUyariKarti } from '../Bilesenler/KuryeTeslimat/KuryeEpostaUyariKarti';
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
@@ -61,7 +62,10 @@ import {
   sonMariaDbBaglantiHatasiGetir
 } from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeBelgeDurumuHesapla } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeBelgeServisi';
-import { kuryeEpostaGuncelle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
+import {
+  epostaGecerliMi,
+  kuryeEpostaGuncelle
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 export const KuryePaneli: React.FC = () => {
   const { aktifKullanici, aktifKullaniciGuncelle, cikisYap } = kullaniciHafizasiKullan();
@@ -479,6 +483,18 @@ export const KuryePaneli: React.FC = () => {
     }
   };
 
+  const epostaEksikMi =
+    Boolean(kuryeId) && !epostaGecerliMi(String(aktifKullanici?.eposta || ''));
+
+  const epostaKaydetVeGuncelle = async (yeniEposta: string) => {
+    const sonuc = await kuryeEpostaGuncelle(kuryeId, yeniEposta);
+    if (sonuc.basarili && sonuc.eposta) {
+      aktifKullaniciGuncelle({ eposta: sonuc.eposta });
+      mesajGoster(sonuc.mesaj);
+    }
+    return sonuc;
+  };
+
   return (
     <div className="w-full min-h-dvh bg-[#0C020E] text-gray-100 font-sans select-none pb-[max(7rem,calc(env(safe-area-inset-bottom)+5.5rem))]">
       
@@ -571,6 +587,10 @@ export const KuryePaneli: React.FC = () => {
             onSimdiGuncelle={simdiGuncelle}
             onKapat={guncellemeUyariKapat}
           />
+        )}
+
+        {epostaEksikMi && (
+          <KuryeEpostaUyariKarti onEpostaKaydet={epostaKaydetVeGuncelle} />
         )}
 
         {onayBekliyor && (
@@ -836,14 +856,7 @@ export const KuryePaneli: React.FC = () => {
             .filter(Boolean)
             .join(' • ')}
           kuryeEposta={aktifKullanici?.eposta || ''}
-          onEpostaGuncelle={async (yeniEposta) => {
-            const sonuc = await kuryeEpostaGuncelle(kuryeId, yeniEposta);
-            if (sonuc.basarili && sonuc.eposta) {
-              aktifKullaniciGuncelle({ eposta: sonuc.eposta });
-              mesajGoster(sonuc.mesaj);
-            }
-            return sonuc;
-          }}
+          onEpostaGuncelle={epostaKaydetVeGuncelle}
           onKapat={() => setAyarlarModaliAcik(false)}
           onBelgelerAc={() => setBelgelerModaliAcik(true)}
           belgeUyarisi={onayBekliyor}
