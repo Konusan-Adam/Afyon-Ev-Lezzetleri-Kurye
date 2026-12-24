@@ -38,6 +38,7 @@ export class HataSiniri extends React.Component<HataSiniriProps, HataSiniriDurum
 
   oturumuSifirlaVeYenile = () => {
     try {
+      localStorage.removeItem('afyon_oturum_kullanici');
       localStorage.removeItem('afyon_aktif_kullanici_v1');
       localStorage.removeItem('afyon_kurye_secili_zil_v1');
     } catch {

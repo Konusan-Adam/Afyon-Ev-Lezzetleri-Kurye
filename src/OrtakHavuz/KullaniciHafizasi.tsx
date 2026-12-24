@@ -61,8 +61,11 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
   const [yukleniyor, setYukleniyor] = useState<boolean>(false);
   const [goruntulenenPanel, setGoruntulenenPanel] = useState<PanelTipi>('kurye');
 
+  const cikisYapildiRef = React.useRef<boolean>(false);
+
   useEffect(() => {
     if (kuryePaneleGirebilirMi(aktifKullanici)) {
+      cikisYapildiRef.current = false;
       localStorage.setItem(OTURUM_ANAHTARI, JSON.stringify(aktifKullanici));
     } else {
       localStorage.removeItem(OTURUM_ANAHTARI);
@@ -75,7 +78,11 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
     if (!id) return;
     let aktif = true;
     kuryeOturumunuSunucudanDogrula(id).then((sonuc) => {
-      if (!aktif) return;
+      if (!aktif || cikisYapildiRef.current) return;
+      // Kullanıcı çıkış yaptıysa veya oturum anahtarı silindiyse tekrar açma
+      if (!localStorage.getItem(OTURUM_ANAHTARI)) {
+        return;
+      }
       if (sonuc.durum === 'gecersiz') {
         setAktifKullanici(null);
       } else if (sonuc.durum === 'gecerli' && sonuc.kullanici) {
@@ -162,6 +169,7 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   const aktifKullaniciGuncelle = (kismi: Partial<Kullanici>) => {
+    if (cikisYapildiRef.current) return;
     setAktifKullanici((onceki) => {
       if (!onceki) return onceki;
       const yeni = { ...onceki, ...kismi };
@@ -173,12 +181,18 @@ export const KullaniciSaglayici: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   const cikisYap = () => {
+    cikisYapildiRef.current = true;
+    try {
+      localStorage.removeItem(OTURUM_ANAHTARI);
+      localStorage.removeItem('afyon_aktif_kullanici_v1');
+      localStorage.removeItem('afyon_misafir_secili_adres');
+      localStorage.removeItem('afyon_secili_mahalle');
+      localStorage.removeItem('afyon_son_misafir_telefon');
+      localStorage.removeItem('afyon_son_misafir_ad');
+    } catch {
+      // Yoksay
+    }
     setAktifKullanici(null);
-    localStorage.removeItem(OTURUM_ANAHTARI);
-    localStorage.removeItem('afyon_misafir_secili_adres');
-    localStorage.removeItem('afyon_secili_mahalle');
-    localStorage.removeItem('afyon_son_misafir_telefon');
-    localStorage.removeItem('afyon_son_misafir_ad');
     setGoruntulenenPanel('kurye');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('afyon_oturum_degisti', { detail: { aktifKullanici: null } }));

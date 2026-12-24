@@ -109,6 +109,7 @@ export const KuryePaneli: React.FC = () => {
   const [bilgiMesaji, setBilgiMesaji] = useState('');
   const [sunucuHatasi, setSunucuHatasi] = useState<string>(() => sonMariaDbBaglantiHatasiGetir());
   const bilgiZamanlayiciRef = useRef<number | null>(null);
+  const cikisYapiliyorRef = useRef<boolean>(false);
 
   const temizKuryeTelefonRakam = String(aktifKullanici?.telefon || '').replace(/\D/g, '');
   const kuryeId =
@@ -142,6 +143,7 @@ export const KuryePaneli: React.FC = () => {
 
   // Android native arka plan dinleyici servisine kurye kimliğini, mola durumunu ve zil ayarını aktar
   useEffect(() => {
+    if (cikisYapiliyorRef.current) return;
     if (androidIcinde && kuryeId) {
       androidOturumAyarla(kuryeId, kuryeAdi, aktifKullanici?.rol || 'kurye');
       const molaDestekli = androidMolaDurumuAyarla(moladaMi);
@@ -190,12 +192,12 @@ export const KuryePaneli: React.FC = () => {
 
   // Onaysız kurye paneldeyken Patron onayladığında kilidi otomatik açmak için kullanıcı kaydını sessizce dinle
   useEffect(() => {
-    if (!kuryeId || !onayBekliyor) return;
+    if (!kuryeId || !onayBekliyor || cikisYapiliyorRef.current) return;
     const durdur = mariaDbBelgeDinle<any>(
       'kullanicilar',
       kuryeId,
       (veri) => {
-        if (!veri) return;
+        if (!veri || cikisYapiliyorRef.current) return;
         const guncelAlanlar = {
           onayli_mi: veri.onayli_mi,
           onay_durumu: veri.onay_durumu,
@@ -236,7 +238,7 @@ export const KuryePaneli: React.FC = () => {
   };
 
   const sunucuDurumunuSenkronizeEt = React.useCallback(async () => {
-    if (!kuryeId) return;
+    if (!kuryeId || cikisYapiliyorRef.current) return;
     await kuryeBaslangicDurumunuSenkronizeEt(kuryeId, { nobetAcik, moladaMi });
   }, [kuryeId, nobetAcik, moladaMi]);
 
@@ -465,22 +467,33 @@ export const KuryePaneli: React.FC = () => {
     }
   };
 
-  const guvenliCikisYap = async () => {
-    if (durumDegisiyor) return;
-    setDurumDegisiyor(true);
-    setNobetAcik(false);
-    setMoladaMi(false);
+  const guvenliCikisYap = () => {
+    if (cikisYapiliyorRef.current) return;
+    cikisYapiliyorRef.current = true;
+
+    // 1. Zili sustur ve Android oturumunu anında kapat
+    kuryeZiliSustur();
+    androidOturumKapat();
+
+    // 2. Nöbet ve yerel tercihlerini temizle
     nobetTercihiKaydet('kapali');
-    try {
-      kuryeZiliSustur();
-      androidOturumKapat();
-      await kuryeCevrimdisiYap(kuryeId, { siparisId: null });
-    } catch (err) {
-      console.warn('Güvenli çıkış sırasında pasifleştirme uyarısı:', err);
-    } finally {
-      setDurumDegisiyor(false);
-      cikisYap();
+    if (kuryeId) {
+      try {
+        localStorage.removeItem(`afyon_kurye_nobet_tercihi_${kuryeId}`);
+      } catch {
+        // Yoksay
+      }
     }
+
+    // 3. Sunucuya çevrimdışı sinyalini arka planda, beklemeden ilet
+    if (kuryeId) {
+      kuryeCevrimdisiYap(kuryeId, { keepalive: true, siparisId: null }).catch((err) => {
+        console.warn('Güvenli çıkış sırasında pasifleştirme uyarısı:', err);
+      });
+    }
+
+    // 4. Oturumu anında kapatarak gecikmesiz giriş ekranına dön
+    cikisYap();
   };
 
   const epostaEksikMi =
