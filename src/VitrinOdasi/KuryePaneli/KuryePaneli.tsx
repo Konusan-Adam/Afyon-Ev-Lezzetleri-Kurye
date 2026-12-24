@@ -61,6 +61,7 @@ import {
   sonMariaDbBaglantiHatasiGetir
 } from '@/src/veritabani/MariaDbIstemcisi';
 import { kuryeBelgeDurumuHesapla } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeBelgeServisi';
+import { kuryeEpostaGuncelle } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 export const KuryePaneli: React.FC = () => {
   const { aktifKullanici, aktifKullaniciGuncelle, cikisYap } = kullaniciHafizasiKullan();
@@ -746,6 +747,7 @@ export const KuryePaneli: React.FC = () => {
             kuryeAdi={kuryeAdi}
             aktifKullanici={aktifKullanici}
             teslimEdilenler={tumTeslimEdilenler}
+            onKullaniciGuncelle={aktifKullaniciGuncelle}
           />
         )}
 
@@ -833,6 +835,15 @@ export const KuryePaneli: React.FC = () => {
           ]
             .filter(Boolean)
             .join(' • ')}
+          kuryeEposta={aktifKullanici?.eposta || ''}
+          onEpostaGuncelle={async (yeniEposta) => {
+            const sonuc = await kuryeEpostaGuncelle(kuryeId, yeniEposta);
+            if (sonuc.basarili && sonuc.eposta) {
+              aktifKullaniciGuncelle({ eposta: sonuc.eposta });
+              mesajGoster(sonuc.mesaj);
+            }
+            return sonuc;
+          }}
           onKapat={() => setAyarlarModaliAcik(false)}
           onBelgelerAc={() => setBelgelerModaliAcik(true)}
           belgeUyarisi={onayBekliyor}

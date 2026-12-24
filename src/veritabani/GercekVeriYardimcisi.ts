@@ -70,6 +70,8 @@ export interface HakedisCekimTalebi {
   kurye_id?: string;
   mutfak_adi?: string;
   kurye_adi?: string;
+  eposta?: string;
+  kurye_eposta?: string;
   tutar: number;
   iban: string;
   banka_adi?: string;

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Settings,
   Bell,
@@ -10,15 +10,25 @@ import {
   Volume2,
   ChevronRight,
   Bike,
-  Download
+  Download,
+  Mail,
+  Pencil,
+  Check,
+  AlertCircle
 } from 'lucide-react';
 import { TezgahBildirimCubugu } from '../TezgahBildirimCubugu';
 import { kuryeZiliCal } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/KuryeZilServisi';
 import { androidPilOptimizasyonuIste } from '@/src/MalzemeCekmeceleri/AndroidKopru/AndroidKopruServisi';
+import {
+  epostaGecerliMi,
+  epostaNormalizeEt
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 interface KuryeAyarlarModaliProps {
   kuryeAdi?: string;
   kuryeDetay?: string;
+  kuryeEposta?: string;
+  onEpostaGuncelle?: (yeniEposta: string) => Promise<{ basarili: boolean; mesaj?: string }>;
   onKapat: () => void;
   onBelgelerAc: () => void;
   belgeUyarisi?: boolean;
@@ -39,6 +49,8 @@ interface KuryeAyarlarModaliProps {
 export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
   kuryeAdi,
   kuryeDetay,
+  kuryeEposta = '',
+  onEpostaGuncelle,
   onKapat,
   onBelgelerAc,
   belgeUyarisi = false,
@@ -55,6 +67,17 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
   onGuncellemeKontrolEt,
   mesajGoster
 }) => {
+  const [epostaDuzenleAcik, setEpostaDuzenleAcik] = useState(false);
+  const [epostaGirdi, setEpostaGirdi] = useState(kuryeEposta);
+  const [epostaKaydediliyor, setEpostaKaydediliyor] = useState(false);
+  const [epostaHata, setEpostaHata] = useState('');
+
+  useEffect(() => {
+    if (!epostaDuzenleAcik) {
+      setEpostaGirdi(kuryeEposta || '');
+    }
+  }, [kuryeEposta, epostaDuzenleAcik]);
+
   useEffect(() => {
     const tusDinle = (olay: KeyboardEvent) => {
       if (olay.key === 'Escape') onKapat();
@@ -62,6 +85,32 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
     document.addEventListener('keydown', tusDinle);
     return () => document.removeEventListener('keydown', tusDinle);
   }, [onKapat]);
+
+  const epostaKaydetTetikle = async () => {
+    if (!onEpostaGuncelle || epostaKaydediliyor) return;
+    setEpostaHata('');
+    const temiz = epostaNormalizeEt(epostaGirdi);
+    if (!epostaGecerliMi(temiz)) {
+      setEpostaHata('Lütfen geçerli bir e-posta adresi giriniz.');
+      return;
+    }
+
+    setEpostaKaydediliyor(true);
+    try {
+      const sonuc = await onEpostaGuncelle(temiz);
+      if (sonuc.basarili) {
+        setEpostaGirdi(temiz);
+        setEpostaDuzenleAcik(false);
+      } else {
+        setEpostaHata(sonuc.mesaj || 'E-posta adresi kaydedilemedi.');
+      }
+    } finally {
+      setEpostaKaydediliyor(false);
+    }
+  };
+
+  const tanimliEposta = epostaNormalizeEt(kuryeEposta);
+  const gecerliEpostaVar = epostaGecerliMi(tanimliEposta);
 
   return (
     <div
@@ -119,6 +168,110 @@ export const KuryeAyarlarModali: React.FC<KuryeAyarlarModaliProps> = ({
                 </p>
               )}
             </div>
+          </div>
+        )}
+
+        {/* E-posta Adresi (Fatura, Hakediş & Özet Bildirimleri) */}
+        {onEpostaGuncelle && (
+          <div
+            className={`p-3.5 rounded-2xl border transition-all space-y-2.5 ${
+              gecerliEpostaVar
+                ? 'bg-[#200B27] border-[#3E1646]'
+                : 'bg-amber-950/35 border-amber-500/45'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Mail
+                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                    gecerliEpostaVar ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">
+                    E-posta Adresi (Fatura &amp; Hakediş)
+                  </p>
+                  <p
+                    className={`text-[11px] truncate mt-0.5 ${
+                      gecerliEpostaVar ? 'text-emerald-300 font-medium' : 'text-amber-300'
+                    }`}
+                  >
+                    {gecerliEpostaVar
+                      ? tanimliEposta
+                      : 'Tanımlı değil — fatura ve hakediş özetleri için ekleyin'}
+                  </p>
+                </div>
+              </div>
+
+              {!epostaDuzenleAcik && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEpostaHata('');
+                    setEpostaGirdi(tanimliEposta);
+                    setEpostaDuzenleAcik(true);
+                  }}
+                  className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 border cursor-pointer transition-colors ${
+                    gecerliEpostaVar
+                      ? 'bg-[#2B0F34] hover:bg-[#3A1646] border-[#51205F] text-purple-100'
+                      : 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-[#180A1F]'
+                  }`}
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>{gecerliEpostaVar ? 'Değiştir' : 'Ekle'}</span>
+                </button>
+              )}
+            </div>
+
+            {epostaDuzenleAcik && (
+              <div className="space-y-2 pt-1">
+                <input
+                  type="email"
+                  value={epostaGirdi}
+                  onChange={(e) => setEpostaGirdi(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      epostaKaydetTetikle();
+                    }
+                  }}
+                  placeholder="ornek@eposta.com"
+                  autoComplete="email"
+                  className="w-full px-3 py-2 rounded-xl bg-[#14071A] border border-[#4D1E57] focus:border-amber-400 outline-none text-xs text-white placeholder:text-purple-300/40"
+                />
+
+                {epostaHata && (
+                  <p className="text-[11px] text-rose-300 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{epostaHata}</span>
+                  </p>
+                )}
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={epostaKaydediliyor}
+                    onClick={() => {
+                      setEpostaDuzenleAcik(false);
+                      setEpostaHata('');
+                      setEpostaGirdi(tanimliEposta);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-[#2A0F33] hover:bg-[#381444] border border-[#4D1E57] text-[11px] font-bold text-purple-200 cursor-pointer disabled:opacity-50"
+                  >
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    disabled={epostaKaydediliyor}
+                    onClick={epostaKaydetTetikle}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{epostaKaydediliyor ? 'Kaydediliyor...' : 'Kaydet'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

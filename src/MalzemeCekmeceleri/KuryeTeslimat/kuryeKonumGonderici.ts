@@ -266,6 +266,7 @@ export async function kuryeNobetDurumunuKaydet(
     siparisId?: string | null;
     keepalive?: boolean;
     gpsDurumu?: CihazGpsDurumu;
+    tamamlandiMi?: boolean;
   }
 ): Promise<boolean> {
   const temizKuryeId = String(kuryeId || '').trim();
@@ -281,6 +282,9 @@ export async function kuryeNobetDurumunuKaydet(
     gecerliDurum === 'yolda' || gecerliDurum === 'cevrimdisi' ? temizSiparisId : null,
     simdi
   );
+  if (secenekler?.tamamlandiMi !== undefined) {
+    konumAlanlari.tamamlandi_mi = secenekler.tamamlandiMi;
+  }
   const cozulmusGps = secenekler?.gpsDurumu ?? guvenliCihazGpsDurumuOku();
   const gpsAlanlari = cozulmusGps
     ? {
@@ -507,7 +511,8 @@ export async function kuryeSiparisSonrasiDurumSifirla(
 
   const hedefDurum: KuryeHaritaDurumu = moladaMi ? 'molada' : 'bosta';
   return await kuryeNobetDurumunuKaydet(temizKuryeId, hedefDurum, {
-    siparisId: null
+    siparisId: null,
+    tamamlandiMi: true
   });
 }
 

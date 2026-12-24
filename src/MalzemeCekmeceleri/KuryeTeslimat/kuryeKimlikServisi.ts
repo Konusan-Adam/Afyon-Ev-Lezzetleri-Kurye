@@ -74,6 +74,7 @@ const YEREL_KURYE_DEPOSU = 'afyon_yerel_kurye_hesaplari_v1';
 export interface KuryeKayitBilgisi {
   ad_soyad: string;
   telefon: string;
+  eposta: string;
   sifre: string;
   guvenlik_sorusu: string;
   guvenlik_cevabi: string;
@@ -138,6 +139,15 @@ export function kuryePaneleGirebilirMi(
 export function turkPlakaGecerliMi(hamPlaka: string): boolean {
   const temiz = String(hamPlaka || '').trim().toUpperCase().replace(/\s+/g, ' ');
   return /^(0[1-9]|[1-7][0-9]|8[01])\s*[A-Z]{1,3}\s*\d{2,4}$/.test(temiz);
+}
+
+export function epostaNormalizeEt(hamEposta: string): string {
+  return String(hamEposta || '').trim().toLowerCase();
+}
+
+export function epostaGecerliMi(hamEposta: string): boolean {
+  const temiz = epostaNormalizeEt(hamEposta);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(temiz);
 }
 
 export function siparisSahipsizMi(siparisKuryeId: any): boolean {
@@ -503,6 +513,11 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     return kayitHatasiDondur(telKontrol.hata || 'Geçerli bir Türkiye cep telefonu giriniz.');
   }
 
+  const temizEposta = epostaNormalizeEt(girdi.eposta);
+  if (!epostaGecerliMi(temizEposta)) {
+    return kayitHatasiDondur('Lütfen geçerli bir e-posta adresi giriniz.');
+  }
+
   const temizSifre = String(girdi.sifre || '').trim();
   if (temizSifre.length < 6) {
     return kayitHatasiDondur('Şifreniz en az 6 karakter olmalıdır.');
@@ -583,7 +598,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     kimlik: kimlikId,
     ad_soyad: adSoyad,
     telefon: duzgunTelefon,
-    eposta: '',
+    eposta: temizEposta,
     sifre_hash: sifreHash,
     sifre_tuzu: sifreTuzu,
     guvenlik_sorusu: guvenlikSorusu,
@@ -625,6 +640,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
       kimlik: kimlikId,
       ad_soyad: adSoyad,
       telefon: duzgunTelefon,
+      eposta: temizEposta,
       arac_tipi: aracTipi,
       plaka: kullaniciBelgesi.plaka,
       ilce: kullaniciBelgesi.ilce,
@@ -665,6 +681,7 @@ export async function kuryeKayitOl(girdi: KuryeKayitBilgisi): Promise<KuryeKimli
     kullaniciAdSoyad: adSoyad,
     sozlesmeler: onaylananListe,
     ekDetay: {
+      eposta: temizEposta,
       aracTipi,
       plaka: kullaniciBelgesi.plaka,
       ilce: kullaniciBelgesi.ilce,
@@ -908,3 +925,58 @@ export async function kuryeSifreSifirla(param: {
     mesaj: 'Kurye şifreniz başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz.'
   };
 }
+
+/**
+ * Kuryenin fatura, hakediş ve teslimat özeti e-postaları için e-posta adresini ekler veya günceller.
+ */
+export async function kuryeEpostaGuncelle(
+  kuryeId: string,
+  yeniEposta: string
+): Promise<{ basarili: boolean; eposta?: string; mesaj: string }> {
+  const temizId = String(kuryeId || '').trim();
+  if (!temizId) {
+    return { basarili: false, mesaj: 'Aktif kurye oturumu bulunamadı.' };
+  }
+
+  const temizEposta = epostaNormalizeEt(yeniEposta);
+  if (!epostaGecerliMi(temizEposta)) {
+    return { basarili: false, mesaj: 'Lütfen geçerli bir e-posta adresi giriniz.' };
+  }
+
+  try {
+    const kullaniciKaydedildi = await mariaDbBelgeKaydet(
+      'kullanicilar',
+      temizId,
+      { eposta: temizEposta },
+      true
+    );
+    if (!kullaniciKaydedildi) {
+      return {
+        basarili: false,
+        mesaj: 'E-posta adresi sunucuya kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyiniz.'
+      };
+    }
+  } catch (hata) {
+    console.warn('Kurye e-posta güncelleme hatası:', hata);
+    return {
+      basarili: false,
+      mesaj: 'E-posta kaydedilirken bağlantı hatası oluştu.'
+    };
+  }
+
+  await mariaDbBelgeKaydet('kuryeler', temizId, { eposta: temizEposta }, true).catch(() => false);
+
+  const yerelEslesen = yerelKuryeleriOku().find(
+    (k) => String(k?.id || k?.kimlik || '').trim() === temizId
+  );
+  if (yerelEslesen) {
+    yerelKuryeKaydet({ ...yerelEslesen, eposta: temizEposta });
+  }
+
+  return {
+    basarili: true,
+    eposta: temizEposta,
+    mesaj: 'E-posta adresiniz fatura ve hakediş bildirimleri için kaydedildi.'
+  };
+}
+

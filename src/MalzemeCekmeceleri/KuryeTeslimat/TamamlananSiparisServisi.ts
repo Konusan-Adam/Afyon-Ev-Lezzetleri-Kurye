@@ -139,6 +139,8 @@ export async function tamamlananSiparisVeHakedisKaydet(
     kaynak_koleksiyon: kaynakKoleksiyon,
     asama: 'teslim_edildi',
     durum: 'teslim_edildi',
+    teslim_edildi_mi: true,
+    tamamlandi_mi: true,
     dogrulama_yontemi: dogrulamaYontemi,
     kurye_id: kuryeId,
     kurye_adi: kuryeAdi,

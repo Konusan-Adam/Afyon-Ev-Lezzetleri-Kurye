@@ -109,7 +109,13 @@ export async function mutfakSiparisDurumuGuncelle(
     ...(kuryeBilgi?.kuryeAdi ? { kurye_adi: kuryeBilgi.kuryeAdi } : {}),
     ...(kuryeBilgi?.kuryeTelefon ? { kurye_telefon: kuryeBilgi.kuryeTelefon } : {}),
     ...(yeniDurum === 'teslim_edildi'
-      ? { teslim_tarihi: simdiIso, teslimTarihi: simdiIso, tamamlanma_tarihi: simdiIso }
+      ? {
+          teslim_edildi_mi: true,
+          tamamlandi_mi: true,
+          teslim_tarihi: simdiIso,
+          teslimTarihi: simdiIso,
+          tamamlanma_tarihi: simdiIso
+        }
       : {}),
     ...(yeniDurum === 'iptal'
       ? { iptal_zamani: simdiIso, tamamlanma_tarihi: simdiIso }

@@ -371,7 +371,7 @@ export async function kuryePinDogrulaVeTeslimEt(
     const dogrulamaYontemi: 'pin' | 'qr' =
       dogrulamaYontemiParam || (qrGecerli && !pinGecerli ? 'qr' : 'pin');
 
-    const { ayrilmis } = await tamamlananSiparisVeHakedisKaydet({
+    const { ayrilmis, tamamlananBelge } = await tamamlananSiparisVeHakedisKaydet({
       siparis,
       kaynakKoleksiyon: 'siparisler',
       dogrulamaYontemi,
@@ -381,19 +381,32 @@ export async function kuryePinDogrulaVeTeslimEt(
       kuryeTelefon: String(siparis.kurye_telefon || '')
     });
 
+    const simdiIso = new Date().toISOString();
     const guncelVeri = {
       asama: 'teslim_edildi',
       durum: 'teslim_edildi',
+      teslim_edildi_mi: true,
+      tamamlandi_mi: true,
+      dogrulama_yontemi: dogrulamaYontemi,
       durum_aciklamasi: 'Sipariş başarıyla teslim edildi. Afiyet olsun!',
       durumAciklamasi: 'Sipariş başarıyla teslim edildi. Afiyet olsun!',
-      teslimTarihi: new Date().toISOString(),
-      teslim_tarihi: new Date().toISOString(),
+      teslimTarihi: simdiIso,
+      teslim_tarihi: simdiIso,
+      tamamlanma_tarihi: simdiIso,
       sonGuncelleme: new Date().toLocaleTimeString('tr-TR'),
+      guncellenme_zamani: simdiIso,
+      ...(tamamlananBelge.mutfak_id || siparis.mutfak_id
+        ? { mutfak_id: tamamlananBelge.mutfak_id || siparis.mutfak_id }
+        : {}),
+      ...(tamamlananBelge.kurye_id || siparis.kurye_id
+        ? { kurye_id: tamamlananBelge.kurye_id || siparis.kurye_id }
+        : {}),
       toplam_tutar: ayrilmis.toplamTutar,
       urun_tutari: ayrilmis.urunTutari,
       teslimat_ucreti: ayrilmis.teslimatUcreti,
       kurye_payi: ayrilmis.kuryePayi,
       kurye_ucreti: ayrilmis.kuryePayi,
+      kurye_hakedis: ayrilmis.kuryePayi,
       komisyon_orani: ayrilmis.komisyonOrani,
       komisyon_tutari: ayrilmis.komisyonTutari,
       platform_bedeli: ayrilmis.platformBedeli,
@@ -408,7 +421,7 @@ export async function kuryePinDogrulaVeTeslimEt(
         });
       }
     } else {
-      await mariaDbBelgeKaydet('siparisler', siparisKodu, guncelVeri);
+      await mariaDbBelgeKaydet('siparisler', String(siparis.id || siparisKodu), guncelVeri);
     }
 
     yerelSiparisDurumGuncelle(
@@ -433,15 +446,18 @@ export async function kuryePinDogrulaVeTeslimEt(
             siparisKimligi: siparis.id || siparisKodu,
             siparisKodu: siparis.siparis_kodu || siparisKodu,
             durum: 'teslim_edildi',
-            asama: 'teslim_edildi'
+            asama: 'teslim_edildi',
+            teslim_edildi_mi: true,
+            tamamlandi_mi: true
           }
         })
       );
     }
 
-    if (siparis.kurye_id) {
+    const teslimEdenKuryeId = String(tamamlananBelge.kurye_id || siparis.kurye_id || '').trim();
+    if (teslimEdenKuryeId) {
       await kuryeSiparisSonrasiDurumSifirla(
-        String(siparis.kurye_id),
+        teslimEdenKuryeId,
         String(siparis.id || siparisKodu)
       );
     }

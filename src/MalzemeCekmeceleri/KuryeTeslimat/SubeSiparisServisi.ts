@@ -343,7 +343,7 @@ export async function subeSiparisiTeslimEt(
     }
 
     const oncekiDurum = String(mevcutVeri.durum || '');
-    const { ayrilmis } = await tamamlananSiparisVeHakedisKaydet({
+    const { ayrilmis, tamamlananBelge } = await tamamlananSiparisVeHakedisKaydet({
       siparis: mevcutVeri,
       kaynakKoleksiyon: 'sube_siparisleri',
       dogrulamaYontemi,
@@ -354,18 +354,33 @@ export async function subeSiparisiTeslimEt(
     });
 
     const hedefId = String(mevcutVeri.id || siparisId);
+    const simdiIso = new Date().toISOString();
+    const teslimEdenKuryeId = String(
+      tamamlananBelge.kurye_id || ekBilgi?.kuryeId || mevcutVeri.kurye_id || ''
+    ).trim();
+
     await mariaDbBelgeKaydet(
       'sube_siparisleri',
       hedefId,
       {
         durum: 'teslim_edildi',
-        teslim_tarihi: new Date().toISOString(),
+        asama: 'teslim_edildi',
+        teslim_edildi_mi: true,
+        tamamlandi_mi: true,
+        teslim_tarihi: simdiIso,
+        teslimTarihi: simdiIso,
+        tamamlanma_tarihi: simdiIso,
+        guncellenme_zamani: simdiIso,
         dogrulama_yontemi: dogrulamaYontemi,
+        ...(mevcutVeri.mutfak_id ? { mutfak_id: mevcutVeri.mutfak_id } : {}),
+        ...(mevcutVeri.sube_id ? { sube_id: mevcutVeri.sube_id } : {}),
+        ...(teslimEdenKuryeId ? { kurye_id: teslimEdenKuryeId } : {}),
         toplam_tutar: ayrilmis.toplamTutar,
         urun_tutari: ayrilmis.urunTutari,
         teslimat_ucreti: ayrilmis.teslimatUcreti,
         kurye_payi: ayrilmis.kuryePayi,
         kurye_ucreti: ayrilmis.kuryePayi,
+        kurye_hakedis: ayrilmis.kuryePayi,
         komisyon_orani: ayrilmis.komisyonOrani,
         komisyon_tutari: ayrilmis.komisyonTutari,
         platform_bedeli: ayrilmis.platformBedeli,
@@ -374,7 +389,6 @@ export async function subeSiparisiTeslimEt(
       true
     );
 
-    const teslimEdenKuryeId = String(ekBilgi?.kuryeId || mevcutVeri.kurye_id || '').trim();
     if (teslimEdenKuryeId) {
       await kuryeSiparisSonrasiDurumSifirla(teslimEdenKuryeId, hedefId);
     }
@@ -541,7 +555,15 @@ export async function subeSiparisDurumuGuncelle(
       ...(kuryeBilgi?.kuryeId ? { kurye_id: kuryeBilgi.kuryeId } : {}),
       ...(kuryeBilgi?.kuryeAdi ? { kurye_adi: kuryeBilgi.kuryeAdi } : {}),
       ...(kuryeBilgi?.kuryeTelefon ? { kurye_telefon: String(kuryeBilgi.kuryeTelefon).trim() } : {}),
-      ...(yeniDurum === 'teslim_edildi' ? { teslim_tarihi: simdiIso } : {})
+      ...(yeniDurum === 'teslim_edildi'
+        ? {
+            asama: 'teslim_edildi',
+            teslim_edildi_mi: true,
+            tamamlandi_mi: true,
+            teslim_tarihi: simdiIso,
+            tamamlanma_tarihi: simdiIso
+          }
+        : {})
     };
 
     const kaydedildi = await mariaDbBelgeKaydet(

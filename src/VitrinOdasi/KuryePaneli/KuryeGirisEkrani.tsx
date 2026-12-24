@@ -11,6 +11,7 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  Mail,
   MapPin,
   Phone,
   ShieldAlert,
@@ -24,6 +25,8 @@ import {
   AFYON_ILCELERI,
   KURYE_ARAC_TIPLERI,
   KURYE_GUVENLIK_SORULARI,
+  epostaGecerliMi,
+  epostaNormalizeEt,
   kuryeGuvenlikSorusuGetir,
   kuryeSifreSifirla,
   turkPlakaGecerliMi
@@ -82,6 +85,7 @@ export const KuryeGirisEkrani: React.FC = () => {
   // Kayıt alanları
   const [adSoyad, setAdSoyad] = useState('');
   const [kayitTelefon, setKayitTelefon] = useState('');
+  const [kayitEposta, setKayitEposta] = useState('');
   const [kayitSifre, setKayitSifre] = useState('');
   const [kayitSifreTekrar, setKayitSifreTekrar] = useState('');
   const [kayitSifreGorunur, setKayitSifreGorunur] = useState(false);
@@ -224,6 +228,12 @@ export const KuryeGirisEkrani: React.FC = () => {
       return;
     }
 
+    const temizEposta = epostaNormalizeEt(kayitEposta);
+    if (!epostaGecerliMi(temizEposta)) {
+      setHataMesaji('Lütfen geçerli bir e-posta adresi giriniz.');
+      return;
+    }
+
     if (aracPlakaGerekli && !turkPlakaGecerliMi(plaka)) {
       setHataMesaji('Lütfen geçerli bir Türkiye araç plakası giriniz (Örn: 03 AFY 123).');
       return;
@@ -248,6 +258,7 @@ export const KuryeGirisEkrani: React.FC = () => {
     const sonuc = await kuryeOlarakKayitOl({
       ad_soyad: temizAd,
       telefon: kayitTelefon,
+      eposta: temizEposta,
       sifre: kayitSifre,
       guvenlik_sorusu: guvenlikSorusu,
       guvenlik_cevabi: guvenlikCevabi,
@@ -625,9 +636,16 @@ export const KuryeGirisEkrani: React.FC = () => {
                   onChange={(e) => setBotTuzagi(e.target.value)}
                 />
               </div>
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 font-semibold">
+                <span>
+                  <span className="text-amber-400 font-black">*</span> ile işaretli tüm alanların doldurulması zorunludur.
+                </span>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Ad Soyad</label>
+                  <label className="block font-bold text-purple-200">
+                    Ad Soyad <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <div className="relative">
                     <User className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -643,7 +661,9 @@ export const KuryeGirisEkrani: React.FC = () => {
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="block font-bold text-purple-200">Cep Telefonu</label>
+                    <label className="block font-bold text-purple-200">
+                      Cep Telefonu <span className="text-amber-400 font-black">*</span>
+                    </label>
                     {kayitTelDurumu.operator && (
                       <span className={`text-[10px] font-bold ${kayitTelDurumu.operator.renk}`}>
                         {kayitTelDurumu.operator.ad}
@@ -669,9 +689,35 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
               </div>
 
+              <div className="space-y-1">
+                <label className="block font-bold text-purple-200">
+                  E-posta Adresi <span className="text-amber-400 font-black">*</span>
+                </label>
+                <div className="relative">
+                  <Mail className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    required
+                    value={kayitEposta}
+                    onChange={(e) => setKayitEposta(e.target.value)}
+                    placeholder="ornek@eposta.com"
+                    className="w-full bg-[#110415] border border-[#4B1D55] focus:border-amber-400 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-purple-300/40 focus:outline-none"
+                  />
+                </div>
+                {kayitEposta.trim().length > 0 && !epostaGecerliMi(kayitEposta) && (
+                  <p className="text-[10px] font-semibold text-rose-300">
+                    Lütfen geçerli bir e-posta adresi giriniz.
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Şifre (En az 6 karakter)</label>
+                  <label className="block font-bold text-purple-200">
+                    Şifre (En az 6 karakter) <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <div className="relative">
                     <Lock className="w-3.5 h-3.5 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -694,7 +740,9 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Şifre Tekrar</label>
+                  <label className="block font-bold text-purple-200">
+                    Şifre Tekrar <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <input
                     type={kayitSifreGorunur ? 'text' : 'password'}
                     required
@@ -709,7 +757,9 @@ export const KuryeGirisEkrani: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Çalışma Bölgesi / İlçe</label>
+                  <label className="block font-bold text-purple-200">
+                    Çalışma Bölgesi / İlçe <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <div className="relative">
                     <MapPin className="w-3.5 h-3.5 text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <select
@@ -727,7 +777,9 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Araç Tipi</label>
+                  <label className="block font-bold text-purple-200">
+                    Araç Tipi <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <select
                     value={aracTipi}
                     onChange={(e) => setAracTipi(e.target.value)}
@@ -744,7 +796,9 @@ export const KuryeGirisEkrani: React.FC = () => {
 
               {aracPlakaGerekli && (
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Araç Plakası (Zorunlu)</label>
+                  <label className="block font-bold text-purple-200">
+                    Araç Plakası <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <input
                     type="text"
                     required
@@ -771,7 +825,9 @@ export const KuryeGirisEkrani: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Güvenlik Sorusu</label>
+                  <label className="block font-bold text-purple-200">
+                    Güvenlik Sorusu <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <select
                     value={guvenlikSorusu}
                     onChange={(e) => setGuvenlikSorusu(e.target.value)}
@@ -786,7 +842,9 @@ export const KuryeGirisEkrani: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-bold text-purple-200">Güvenlik Cevabı</label>
+                  <label className="block font-bold text-purple-200">
+                    Güvenlik Cevabı <span className="text-amber-400 font-black">*</span>
+                  </label>
                   <input
                     type="text"
                     required

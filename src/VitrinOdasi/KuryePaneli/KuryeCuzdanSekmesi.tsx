@@ -19,7 +19,11 @@ import {
   hakedisHareketiOdemeCikisiMi,
   useKuryeHakedisHareketleri
 } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeHakedisHareketleri';
-import { kuryeKimligiEslesiyorMu } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
+import {
+  epostaGecerliMi,
+  epostaNormalizeEt,
+  kuryeKimligiEslesiyorMu
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
 import {
   MARIADB_BAGLANTI_OLAYI,
@@ -62,13 +66,15 @@ interface KuryeCuzdanSekmesiProps {
   kuryeAdi?: string;
   aktifKullanici?: any;
   teslimEdilenler?: any[];
+  onKullaniciGuncelle?: (guncel: Record<string, any>) => void;
 }
 
 export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   kuryeId = 'kurye-1',
   kuryeAdi = 'Kurye',
   aktifKullanici,
-  teslimEdilenler = []
+  teslimEdilenler = [],
+  onKullaniciGuncelle
 }) => {
   const { talepler, yeniTalepOlustur } = useCanliHakedisTalepleri(kuryeId);
   const { ayarlar: kuryeAyarlari } = useKuryeAyarlari();
@@ -81,7 +87,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
   const [bankaAdi, setBankaAdi] = useState(guncelKullanici?.banka_adi || 'Ziraat Bankası');
   const [bankaSubesi, setBankaSubesi] = useState(guncelKullanici?.banka_subesi || '');
   const [iban, setIban] = useState(guncelKullanici?.iban || '');
-  const [ibanDuzenlemeModu, setIbanDuzenlemeModu] = useState(!guncelKullanici?.iban);
+  const [eposta, setEposta] = useState(guncelKullanici?.eposta || '');
+  const [ibanDuzenlemeModu, setIbanDuzenlemeModu] = useState(
+    !guncelKullanici?.iban || !epostaGecerliMi(String(guncelKullanici?.eposta || ''))
+  );
   const [ibanKaydediliyor, setIbanKaydediliyor] = useState(false);
   const [ibanHataMesaji, setIbanHataMesaji] = useState('');
 
@@ -111,7 +120,18 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
     if (canliKullaniciVerisi.iban) {
       setIban(String(canliKullaniciVerisi.iban));
     }
+    if (canliKullaniciVerisi.eposta) {
+      setEposta(String(canliKullaniciVerisi.eposta));
+    }
   }, [canliKullaniciVerisi, ibanDuzenlemeModu]);
+
+  useEffect(() => {
+    const disEposta = epostaNormalizeEt(String(aktifKullanici?.eposta || ''));
+    if (!epostaGecerliMi(disEposta)) return;
+    if (!ibanDuzenlemeModu || !epostaNormalizeEt(eposta)) {
+      setEposta(disEposta);
+    }
+  }, [aktifKullanici?.eposta, ibanDuzenlemeModu]);
 
   const tabanKuryeUcreti = Number(kuryeAyarlari?.taban_ucret) || 35;
   const minCekimTutari = Math.max(1, Number(kuryeAyarlari?.min_cekim_tutari) || 300);
@@ -267,15 +287,25 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
     0,
     Math.round((odemeOncesiNetBakiye - bekleyenToplam) * 100) / 100
   );
+  const altLimitAsildiMi = cekilebilirNetBakiye >= minCekimTutari;
+  const siniraKalan = Math.max(
+    0,
+    Math.round((minCekimTutari - cekilebilirNetBakiye) * 100) / 100
+  );
 
   const ibanKaydet = async () => {
     setIbanHataMesaji('');
     const temizSahip = hesapSahibi.trim();
     const temizBanka = bankaAdi.trim();
     const temizIban = turkIbanNormalizeEt(iban);
+    const temizEposta = epostaNormalizeEt(eposta);
 
     if (temizSahip.length < 3) {
       setIbanHataMesaji('Lütfen geçerli bir hesap sahibi ad soyad bilgisi giriniz.');
+      return;
+    }
+    if (!epostaGecerliMi(temizEposta)) {
+      setIbanHataMesaji('Lütfen geçerli bir e-posta adresi giriniz.');
       return;
     }
     if (temizBanka.length < 2) {
@@ -289,6 +319,7 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
 
     const formatliIban = turkIbanFormatla(temizIban);
     setIban(formatliIban);
+    setEposta(temizEposta);
 
     if (!kuryeId) {
       setIbanDuzenlemeModu(false);
@@ -299,14 +330,23 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
     try {
       const kaydedildi = await mariaDbBelgeKaydet('kullanicilar', kuryeId, {
         iban: formatliIban,
+        eposta: temizEposta,
         banka_adi: temizBanka,
         banka_subesi: bankaSubesi.trim(),
         hesap_sahibi: temizSahip
       });
       if (!kaydedildi) {
-        setIbanHataMesaji('IBAN bilgileri sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol edip tekrar deneyiniz.');
+        setIbanHataMesaji('Hesap ve IBAN bilgileri sunucuya kaydedilemedi. Lütfen bağlantınızı kontrol edip tekrar deneyiniz.');
         return;
       }
+      await mariaDbBelgeKaydet('kuryeler', kuryeId, { eposta: temizEposta }, true).catch(() => false);
+      onKullaniciGuncelle?.({
+        iban: formatliIban,
+        eposta: temizEposta,
+        banka_adi: temizBanka,
+        banka_subesi: bankaSubesi.trim(),
+        hesap_sahibi: temizSahip
+      });
       setIbanDuzenlemeModu(false);
     } catch (err) {
       console.warn('IBAN kaydetme hatası:', err);
@@ -334,6 +374,12 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
       setHataMesaji(`Çekilebilir bakiyenizden (${cekilebilirNetBakiye} ₺) fazla tutar talep edemezsiniz.`);
       return;
     }
+    const temizEposta = epostaNormalizeEt(eposta || guncelKullanici?.eposta || '');
+    if (!epostaGecerliMi(temizEposta)) {
+      setHataMesaji('Çekim talebi öncesi geçerli bir e-posta adresi kaydetmelisiniz.');
+      setIbanDuzenlemeModu(true);
+      return;
+    }
     if (!turkIbanGecerliMi(iban) || hesapSahibi.trim().length < 3 || bankaAdi.trim().length < 2) {
       setHataMesaji('Çekim talebi öncesi geçerli bir TR IBAN, Banka Adı ve Hesap Sahibi kaydetmelisiniz.');
       setIbanDuzenlemeModu(true);
@@ -350,6 +396,8 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
         kurye_id: kuryeId,
         kurye_adi: kuryeAdi,
         kurye_telefon: aktifKullanici?.telefon || '',
+        eposta: temizEposta,
+        kurye_eposta: temizEposta,
         mutfak_id: '',
         mutfak_adi: kuryeAdi,
         tutar: Number(cekimTutari),
@@ -503,6 +551,22 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                     className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 text-white outline-none focus:border-emerald-400"
                   />
                 </div>
+                <div>
+                  <label className="text-purple-200/75 block text-[10px] mb-1">E-posta Adresi (Zorunlu)</label>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    required
+                    value={eposta}
+                    onChange={(e) => {
+                      setEposta(e.target.value);
+                      setIbanHataMesaji('');
+                    }}
+                    placeholder="ornek@eposta.com"
+                    className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2 text-white outline-none focus:border-emerald-400"
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-purple-200/75 block text-[10px] mb-1">Banka Adı</label>
@@ -550,6 +614,10 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                   <span className="font-bold text-white">{hesapSahibi}</span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
+                  <span className="text-purple-200/75">E-posta:</span>
+                  <span className="font-semibold text-purple-200">{eposta || 'Belirtilmedi'}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
                   <span className="text-purple-200/75">Banka / Şube:</span>
                   <span className="font-semibold text-purple-200">
                     {bankaAdi}{bankaSubesi.trim() ? ` • ${bankaSubesi.trim()}` : ''}
@@ -564,12 +632,60 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
           </div>
 
           {/* Çekim Talebi Gönderme Formu */}
-          <form onSubmit={talepGonder} className="p-4 rounded-2xl bg-[#1D0A20] border border-[#3E1646] space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                <ArrowUpRight className="w-3.5 h-3.5" />
+          <form
+            onSubmit={talepGonder}
+            className={`p-4 rounded-2xl bg-[#1D0A20] border space-y-3 transition-colors ${
+              altLimitAsildiMi ? 'border-emerald-500/50' : 'border-rose-500/35'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                    altLimitAsildiMi
+                      ? 'bg-emerald-500/20 text-emerald-400'
+                      : 'bg-rose-500/20 text-rose-400'
+                  }`}
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </div>
+                <h4 className="font-sans text-xs font-bold text-white truncate">
+                  Primimi Banka Hesabıma Çek
+                </h4>
               </div>
-              <h4 className="font-sans text-xs font-bold text-white">Primimi Banka Hesabıma Çek</h4>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 transition-colors ${
+                  altLimitAsildiMi
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                }`}
+              >
+                Alt Sınır: {minCekimTutari.toLocaleString('tr-TR')} ₺
+              </span>
+            </div>
+
+            <div
+              className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] transition-colors ${
+                altLimitAsildiMi
+                  ? 'bg-emerald-950/35 border-emerald-500/40'
+                  : 'bg-rose-950/35 border-rose-500/35'
+              }`}
+            >
+              <span className="text-purple-200/85">
+                Güncel Çekim Alt Sınırı:{' '}
+                <strong className="text-white font-mono">
+                  {minCekimTutari.toLocaleString('tr-TR')} ₺
+                </strong>
+              </span>
+              {altLimitAsildiMi ? (
+                <span className="font-extrabold text-emerald-300 shrink-0">
+                  Çekime Hazır ✓
+                </span>
+              ) : (
+                <span className="font-extrabold text-rose-300 font-mono shrink-0">
+                  Sınıra kalan: {siniraKalan.toLocaleString('tr-TR')} ₺
+                </span>
+              )}
             </div>
 
             {islemBasarili && (
@@ -592,9 +708,11 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                 <button
                   type="button"
                   onClick={() => setCekimTutari(cekilebilirNetBakiye)}
-                  className="text-[10px] text-emerald-400 font-bold hover:underline cursor-pointer"
+                  className={`text-[10px] font-bold hover:underline cursor-pointer ${
+                    altLimitAsildiMi ? 'text-emerald-400' : 'text-rose-300'
+                  }`}
                 >
-                  Tüm Bakiyeyi Çek ({cekilebilirNetBakiye} ₺)
+                  Tüm Bakiyeyi Çek ({cekilebilirNetBakiye.toLocaleString('tr-TR')} ₺)
                 </button>
               </div>
               <div className="relative">
@@ -608,26 +726,36 @@ export const KuryeCuzdanSekmesi: React.FC<KuryeCuzdanSekmesiProps> = ({
                     setHataMesaji('');
                   }}
                   placeholder={`Min. ${minCekimTutari.toLocaleString('tr-TR')} ₺`}
-                  className="w-full bg-[#120614] border border-purple-900 rounded-xl px-3 py-2.5 text-white font-bold text-sm outline-none focus:border-emerald-400 pl-8"
+                  className={`w-full bg-[#120614] border rounded-xl px-3 py-2.5 text-white font-bold text-sm outline-none pl-8 transition-colors ${
+                    altLimitAsildiMi
+                      ? 'border-purple-900 focus:border-emerald-400'
+                      : 'border-rose-900/70 focus:border-rose-400'
+                  }`}
                 />
-                <span className="absolute left-3 top-2.5 text-emerald-400 font-bold">₺</span>
+                <span
+                  className={`absolute left-3 top-2.5 font-bold ${
+                    altLimitAsildiMi ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  ₺
+                </span>
               </div>
             </div>
 
             <button
               type="submit"
-              disabled={talepGonderiliyor || cekilebilirNetBakiye < minCekimTutari}
-              className={`w-full py-2.5 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-60 ${
-                cekilebilirNetBakiye >= minCekimTutari
-                  ? 'bg-emerald-500 hover:bg-emerald-400 text-[#180A1F] shadow-emerald-500/20'
-                  : 'bg-[#2B1130] text-purple-300/60 cursor-not-allowed border border-[#4D1E57]'
+              disabled={talepGonderiliyor || !altLimitAsildiMi}
+              className={`w-full py-2.5 rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 transition-all shadow-lg ${
+                altLimitAsildiMi
+                  ? 'bg-emerald-500 hover:bg-emerald-400 text-[#180A1F] shadow-emerald-500/20 cursor-pointer disabled:opacity-60'
+                  : 'bg-rose-950/50 text-rose-200/80 cursor-not-allowed border border-rose-500/35'
               }`}
             >
               <Send className="w-3.5 h-3.5" />
               <span>
                 {talepGonderiliyor
                   ? 'Talep Gönderiliyor...'
-                  : cekilebilirNetBakiye < minCekimTutari
+                  : !altLimitAsildiMi
                   ? `Minimum Çekim Tutarı ${minCekimTutari.toLocaleString('tr-TR')} ₺`
                   : 'Kurye Hakediş Çekim Talebi Ver'}
               </span>
