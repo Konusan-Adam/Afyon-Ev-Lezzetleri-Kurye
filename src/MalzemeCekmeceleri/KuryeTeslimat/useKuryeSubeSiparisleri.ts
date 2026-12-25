@@ -19,7 +19,8 @@ import { kuryeKimligiEslesiyorMu, siparisSahipsizMi } from './kuryeKimlikServisi
 export const useKuryeSubeSiparisleri = (
   kuryeId: string,
   kuryeAdi: string,
-  kuryeTelefon: string = ''
+  kuryeTelefon: string = '',
+  moladaMi: boolean = false
 ) => {
   const [havuzSiparisleri, setHavuzSiparisleri] = useState<SubeSiparisi[]>([]);
   const [benimAktifSiparislerim, setBenimAktifSiparislerim] = useState<SubeSiparisi[]>([]);
@@ -34,6 +35,8 @@ export const useKuryeSubeSiparisleri = (
 
   const bilinenHavuzIdleriRef = useRef<Set<string>>(new Set());
   const ilkHavuzYuklendiRef = useRef<boolean>(false);
+  const moladaMiRef = useRef<boolean>(moladaMi);
+  moladaMiRef.current = moladaMi;
 
   // Tamamlanan şube siparişleri PHP API üzerinden dinlenir
   useEffect(() => {
@@ -125,7 +128,7 @@ export const useKuryeSubeSiparisleri = (
       (hamListe) => {
         const hazirHavuz = (hamListe || []).filter(subeTeslimatUygunMu);
 
-        if (ilkHavuzYuklendiRef.current) {
+        if (ilkHavuzYuklendiRef.current && !moladaMiRef.current) {
           for (const siparis of hazirHavuz) {
             const sahipsiz = siparisSahipsizMi(siparis.kurye_id);
             if (sahipsiz && !bilinenHavuzIdleriRef.current.has(siparis.id)) {

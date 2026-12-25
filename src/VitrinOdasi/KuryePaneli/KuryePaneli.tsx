@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bike,
-  CheckCircle2,
   Clock,
   AlertCircle
 } from 'lucide-react';
@@ -20,6 +19,7 @@ import { KuryeAltMenu, type KuryeSekmeTipi } from '../Bilesenler/KuryeTeslimat/K
 import { KuryeAyarlarModali } from '../Bilesenler/KuryeTeslimat/KuryeAyarlarModali';
 import { KuryeBelgelerModali } from '../Bilesenler/KuryeTeslimat/KuryeBelgelerModali';
 import { KuryeEpostaUyariKarti } from '../Bilesenler/KuryeTeslimat/KuryeEpostaUyariKarti';
+import { KuryeTeslimatGecmisi } from '../Bilesenler/KuryeTeslimat/KuryeTeslimatGecmisi';
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
@@ -55,7 +55,6 @@ import {
 } from '@/src/MalzemeCekmeceleri/AndroidKopru/AndroidKopruServisi';
 import { useApkGuncelleme } from '@/src/MalzemeCekmeceleri/AndroidKopru/useApkGuncelleme';
 import { useKuryeAyarlari } from '@/src/MalzemeCekmeceleri/useKuryeAyarlari';
-import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
 import {
   MARIADB_BAGLANTI_OLAYI,
   mariaDbBelgeDinle,
@@ -258,7 +257,7 @@ export const KuryePaneli: React.FC = () => {
   );
 
   // 🔔 Kurye Dağıtım & Paket Var Canlı Dedektörü (aktifPaketler'i kullanır)
-  const { yeniPaketUyarisi, uyariKapat } = useKuryeBildirimleri(kuryeId, aktifPaketler);
+  const { yeniPaketUyarisi, uyariKapat } = useKuryeBildirimleri(kuryeId, aktifPaketler, moladaMi);
 
   // 🔔 Merkezi sistem_bildirimleri ağı
   const {
@@ -302,7 +301,7 @@ export const KuryePaneli: React.FC = () => {
     kabulEt: subeKabulEt,
     teslimAl: subeTeslimAl,
     teslimEt: subeTeslimEt
-  } = useKuryeSubeSiparisleri(kuryeId, kuryeAdi, kuryeTelefon);
+  } = useKuryeSubeSiparisleri(kuryeId, kuryeAdi, kuryeTelefon, moladaMi);
 
   // 'yolda' ve siparis_id YALNIZCA kuryenin gerçekten teslim aldığı / taşıdığı ('kuryede' / 'yolda') siparişler için geçerlidir
   const tasinanPaketIdleri = [
@@ -686,6 +685,7 @@ export const KuryePaneli: React.FC = () => {
                     key={`sube-${siparis.id}`}
                     siparis={siparis}
                     kuryeId={kuryeId}
+                    tabanKuryeUcreti={tabanKuryeUcreti}
                     onKabulEt={subeKabulEtVeBildir}
                     onTeslimAl={subeTeslimAlVeBildir}
                     onTeslimEt={subeTeslimEtVeBildir}
@@ -707,6 +707,7 @@ export const KuryePaneli: React.FC = () => {
                     key={paket.id}
                     paket={paket}
                     kuryeId={kuryeId}
+                    tabanKuryeUcreti={tabanKuryeUcreti}
                     onPaketAl={paketAlVeBildir}
                     onPaketiTeslimAldi={async (id: string) => {
                       const sonuc = await paketiTeslimAldiBildir(id);
@@ -733,44 +734,10 @@ export const KuryePaneli: React.FC = () => {
 
         {/* Sekme 2: Teslim Edilenler */}
         {aktifSekme === 'gecmis' && (
-          <div className="space-y-3">
-            {tumTeslimEdilenler.length === 0 ? (
-              <div className="py-12 px-5 text-center bg-[#180A1F] rounded-3xl border border-[#3E1646] flex flex-col items-center justify-center space-y-2">
-                <CheckCircle2 className="w-9 h-9 text-purple-400 mx-auto opacity-75" />
-                <h3 className="font-sans font-extrabold text-white text-sm">
-                  Bugün Henüz Tamamlanan Teslimat Yok
-                </h3>
-                <p className="text-xs text-purple-200/75">
-                  Teslim ettiğiniz paketler bu ekranda primleriyle listelenir.
-                </p>
-              </div>
-            ) : (
-              tumTeslimEdilenler.map((teslimat: any) => {
-                const kuryePayi = teslimatKuryePayiniGetir(teslimat, tabanKuryeUcreti);
-                const urunTutari = Number(teslimat.urun_tutari ?? 0);
-                return (
-                  <div
-                    key={teslimat.id || teslimat.siparis_kodu}
-                    className="p-4 rounded-2xl bg-[#180A1F] border border-[#3E1646] hover:border-purple-700/70 transition-all flex justify-between items-center text-xs shadow-sm"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-bold text-white block truncate">
-                        {teslimat.sube_adi ? `🏪 ${teslimat.sube_adi} • ` : ''}
-                        #{teslimat.siparis_kodu || teslimat.siparisKodu || teslimat.id} — {teslimat.musteri_adi || teslimat.musteriAdi || 'Müşteri'}
-                      </span>
-                      <p className="text-[11px] text-purple-200/75 mt-1 truncate">
-                        {teslimat.teslimat_adresi_metni || teslimat.teslimatAdresiMetni || teslimat.adres || 'Afyonkarahisar'} • Teslim Edildi
-                        {urunTutari > 0 ? ` • Ürün: ${urunTutari.toLocaleString('tr-TR')} ₺` : ''}
-                      </p>
-                    </div>
-                    <span className="text-emerald-400 font-black font-mono text-sm shrink-0 pl-3">
-                      +{kuryePayi.toLocaleString('tr-TR')} ₺
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
+          <KuryeTeslimatGecmisi
+            teslimEdilenler={tumTeslimEdilenler}
+            tabanKuryeUcreti={tabanKuryeUcreti}
+          />
         )}
 
         {/* Sekme 3: Kurye Cüzdanı & Hakediş Çekim */}

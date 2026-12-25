@@ -13,14 +13,21 @@ export interface YeniPaketBildirimi {
   zaman: string;
 }
 
-export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
+export function useKuryeBildirimleri(
+  kuryeId: string,
+  hazirPaketler?: any[],
+  moladaMi: boolean = false
+) {
   const [yeniPaketUyarisi, setYeniPaketUyarisi] = useState<YeniPaketBildirimi | null>(null);
   const bilinenPaketIdleri = useRef<Set<string>>(new Set());
   const ilkYukleme = useRef<boolean>(true);
   const tekrarZiliRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const moladaMiRef = useRef<boolean>(moladaMi);
+  moladaMiRef.current = moladaMi;
   const paylasimliListeAktif = Array.isArray(hazirPaketler);
 
   const yeniPaketBildir = (paket: any) => {
+    if (moladaMiRef.current) return;
     const kod = paket.siparis_kodu || paket.siparisKodu || paket.id;
     const tutar = Number(paket.toplam_tutar || paket.tutar || 0);
     const adres = paket.teslimat_adresi_metni || paket.teslimatAdresiMetni || 'Afyonkarahisar İçi';
@@ -56,6 +63,18 @@ export function useKuryeBildirimleri(kuryeId: string, hazirPaketler?: any[]) {
     kuryeZiliSustur();
     setYeniPaketUyarisi(null);
   };
+
+  useEffect(() => {
+    if (moladaMi) {
+      if (tekrarZiliRef.current) {
+        clearInterval(tekrarZiliRef.current);
+        tekrarZiliRef.current = null;
+      }
+      sekmeAlarmiDurdur();
+      kuryeZiliSustur();
+      setYeniPaketUyarisi(null);
+    }
+  }, [moladaMi]);
 
   useEffect(() => {
     ilkYukleme.current = true;

@@ -8,13 +8,23 @@ import {
   QrCode,
   KeyRound,
   Store,
-  XCircle
+  XCircle,
+  MessageCircle,
+  Banknote,
+  CreditCard
 } from 'lucide-react';
 import { kuryeKimligiEslesiyorMu } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
+import { teslimatKuryePayiniGetir } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/TeslimatHakedisHesaplayici';
+import {
+  noktaKonumCozumle,
+  odemeBilgisiCozumle,
+  whatsappMesajLinkiOlustur
+} from '@/src/MalzemeCekmeceleri/KuryeTeslimat/PaketBilgiYardimcisi';
 
 export interface KuryePaketKartiProps {
   paket: any;
   kuryeId: string;
+  tabanKuryeUcreti?: number;
   onPaketAl: (id: string, tahminiDakika?: number) => Promise<void> | void;
   onPaketiTeslimAldi: (id: string) => Promise<void> | void;
   onTeslimEt: (kod: string, pin: string, dogrulamaYontemi?: 'pin' | 'qr') => Promise<any>;
@@ -36,6 +46,7 @@ const KURYE_IPTAL_GEREKCELERI = [
 export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   paket,
   kuryeId,
+  tabanKuryeUcreti,
   onPaketAl,
   onPaketiTeslimAldi,
   onTeslimEt,
@@ -58,8 +69,14 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
   const musteriAdi = paket.musteri_adi || paket.musteriAdi || 'Müşteri';
   const musteriTelefon = paket.musteri_telefon || paket.telefon || '';
   const teslimatAdresi = paket.teslimat_adresi_metni || paket.teslimatAdresiMetni || paket.adres || 'Afyonkarahisar';
-  const toplamTutar = paket.toplam_tutar || paket.tutar || paket.toplamTutar || 0;
+  const toplamTutar = Number(paket.toplam_tutar || paket.tutar || paket.toplamTutar || 0);
   const mutfakAdi = paket.mutfak_adi || paket.mutfakAdi || 'Afyon Ev Lezzetleri';
+  const kuryePrimi = teslimatKuryePayiniGetir(paket, tabanKuryeUcreti);
+  const odemeBilgisi = odemeBilgisiCozumle(paket);
+  const { baslangicNoktasi } = noktaKonumCozumle(paket);
+  const mutfakTelefon = baslangicNoktasi?.telefon || String(paket.mutfak_telefon || paket.isletme_telefon || '');
+  const mutfakAdresi = baslangicNoktasi?.adres || String(paket.mutfak_adresi || paket.isletme_adresi || '');
+  const whatsappLinki = whatsappMesajLinkiOlustur(musteriTelefon, String(siparisKodu), musteriAdi);
 
   const durum = (paket.durum || '').toLowerCase();
   const asama = (paket.asama || '').toLowerCase();
@@ -170,19 +187,62 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
           </span>
         </div>
 
-        <span className="text-sm font-black font-mono text-emerald-400">
-          {toplamTutar} ₺
-        </span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono font-extrabold text-xs">
+            +{kuryePrimi.toLocaleString('tr-TR')} ₺ Prim
+          </span>
+          <span className="text-xs font-bold font-mono text-purple-200/80">
+            Sipariş: {toplamTutar.toLocaleString('tr-TR')} ₺
+          </span>
+        </div>
+      </div>
+
+      {/* Ödeme & Tahsilat Bilgilendirmesi */}
+      <div
+        className={`mt-3 px-3 py-2 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+          odemeBilgisi.tahsilatGerekliMi
+            ? 'bg-amber-950/45 border-amber-500/45 text-amber-200'
+            : odemeBilgisi.tip === 'online'
+            ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+            : 'bg-[#140618] border-[#3E1646] text-purple-200/85'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {odemeBilgisi.tahsilatGerekliMi ? (
+            <Banknote className="w-4 h-4 text-amber-400 shrink-0" />
+          ) : (
+            <CreditCard className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span className="truncate">{odemeBilgisi.etiket}</span>
+        </div>
+        {odemeBilgisi.tahsilatGerekliMi && toplamTutar > 0 && (
+          <span className="font-mono font-black text-amber-300 shrink-0">
+            {toplamTutar.toLocaleString('tr-TR')} ₺ Al
+          </span>
+        )}
       </div>
 
       {/* Adres ve Bilgiler */}
-      <div className="py-3 space-y-2 text-xs">
-        <div className="flex items-start gap-2.5 text-purple-100">
-          <Store className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-semibold text-white">{mutfakAdi}</span>
-            <p className="text-[11px] text-purple-200/70">Mutfak Hazırladı</p>
+      <div className="py-3 space-y-2.5 text-xs">
+        <div className="flex items-start justify-between gap-2 text-purple-100">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Store className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <span className="font-semibold text-white">{mutfakAdi}</span>
+              <p className="text-[11px] text-purple-200/70">
+                {mutfakAdresi || 'Mutfak Hazırladı'}
+              </p>
+            </div>
           </div>
+          {mutfakTelefon && (
+            <a
+              href={`tel:${mutfakTelefon}`}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-[11px] font-bold text-amber-300 flex items-center gap-1"
+            >
+              <Phone className="w-3 h-3" />
+              <span>Mutfağı Ara</span>
+            </a>
+          )}
         </div>
 
         <div className="flex items-start gap-2.5 text-purple-100">
@@ -255,55 +315,86 @@ export const KuryePaketKarti: React.FC<KuryePaketKartiProps> = ({
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
               <span>{islemde ? 'İşleniyor...' : 'Mutfaktan Teslim Aldım (Yola Çık) 📦'}</span>
             </button>
-            {onPaketiIptalEt && (
-              <button
-                type="button"
-                onClick={() => setIptalPaneliAcik(!iptalPaneliAcik)}
-                className="w-full py-2 px-3 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/40 text-rose-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>Siparişi İptal Et</span>
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="w-full space-y-3">
-            {/* Buton Barı: Harita / Arama / QR */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => onHaritaAc(paket)}
-                className="py-2.5 px-3 rounded-xl bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-purple-100 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                className="flex-1 py-2 px-3 rounded-xl bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-purple-100 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
               >
                 <Navigation className="w-3.5 h-3.5 text-amber-400" />
+                <span>Harita / Rota</span>
+              </button>
+              {onPaketiIptalEt && (
+                <button
+                  type="button"
+                  onClick={() => setIptalPaneliAcik(!iptalPaneliAcik)}
+                  className="flex-1 py-2 px-3 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/40 text-rose-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>İptal Et</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="w-full space-y-3">
+            {/* Buton Barı: Harita / Arama / WhatsApp / QR */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={() => onHaritaAc(paket)}
+                className="py-2.5 px-2.5 rounded-xl bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-purple-100 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              >
+                <Navigation className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>Harita</span>
               </button>
 
               {musteriTelefon ? (
                 <a
                   href={`tel:${musteriTelefon}`}
-                  className="py-2.5 px-3 rounded-xl bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-purple-100 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all text-center"
+                  className="py-2.5 px-2.5 rounded-xl bg-[#260E2A] hover:bg-[#321238] border border-[#4B1D55] text-purple-100 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all text-center"
                 >
-                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                  <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>Ara</span>
                 </a>
               ) : (
                 <button
                   type="button"
                   disabled
-                  className="py-2.5 px-3 rounded-xl bg-[#140616] text-purple-300/40 border border-purple-900/50 text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
+                  className="py-2.5 px-2.5 rounded-xl bg-[#140616] text-purple-300/40 border border-purple-900/50 text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
                   <span>No Yok</span>
+                </button>
+              )}
+
+              {whatsappLinki ? (
+                <a
+                  href={whatsappLinki}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-2.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/45 text-emerald-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all text-center"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>WhatsApp</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="py-2.5 px-2.5 rounded-xl bg-[#140616] text-purple-300/40 border border-purple-900/50 text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Mesaj Yok</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => onQrAc(siparisKodu)}
-                className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
+                className="py-2.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
               >
-                <QrCode className="w-3.5 h-3.5" />
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
                 <span>QR Tara</span>
               </button>
             </div>
