@@ -20,6 +20,8 @@ import { KuryeAyarlarModali } from '../Bilesenler/KuryeTeslimat/KuryeAyarlarModa
 import { KuryeBelgelerModali } from '../Bilesenler/KuryeTeslimat/KuryeBelgelerModali';
 import { KuryeEpostaUyariKarti } from '../Bilesenler/KuryeTeslimat/KuryeEpostaUyariKarti';
 import { KuryeTeslimatGecmisi } from '../Bilesenler/KuryeTeslimat/KuryeTeslimatGecmisi';
+import { KuryeGunlukHedefKarti } from '../Bilesenler/KuryeTeslimat/KuryeGunlukHedefKarti';
+import { CokluPaketRotaKarti } from '../Bilesenler/KuryeTeslimat/CokluPaketRotaKarti';
 import { ApkGuncellemeUyarisi } from '../Bilesenler/KuryeTeslimat/ApkGuncellemeUyarisi';
 import { useKuryeKonumYayini } from '@/src/MalzemeCekmeceleri/KuryeTeslimat/useKuryeKonumYayini';
 import {
@@ -655,6 +657,20 @@ export const KuryePaneli: React.FC = () => {
         {/* Sekme 1: Aktif Paketler */}
         {aktifSekme === 'aktif_paketler' && (
           <div className="space-y-4">
+            <KuryeGunlukHedefKarti
+              kuryeId={kuryeId}
+              teslimEdilenler={tumTeslimEdilenler}
+              tabanKuryeUcreti={tabanKuryeUcreti}
+            />
+
+            <CokluPaketRotaKarti
+              aktifSubeSiparisleri={aktifSubeSiparisleri}
+              aktifPaketler={aktifPaketler}
+              kuryeId={kuryeId}
+              kuryeKonum={sonKonum}
+              onHaritaAc={(kayit) => setHaritaPaket(kayit)}
+            />
+
             {toplamAktifGorevSayisi === 0 ? (
               <div className="py-12 px-5 text-center bg-[#180A1F] rounded-3xl border border-[#3E1646] flex flex-col items-center justify-center space-y-3 shadow-lg">
                 <div className="relative">

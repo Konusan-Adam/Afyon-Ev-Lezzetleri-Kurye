@@ -4,6 +4,7 @@ import { KullaniciSaglayici, kullaniciHafizasiKullan } from './OrtakHavuz/Kullan
 import { KuryePaneli } from './VitrinOdasi/KuryePaneli/KuryePaneli';
 import { KuryeGirisEkrani } from './VitrinOdasi/KuryePaneli/KuryeGirisEkrani';
 import { HataSiniri } from './VitrinOdasi/Bilesenler/HataSiniri';
+import { SistemDurumuKapisi } from './VitrinOdasi/Bilesenler/SistemDurumuKapisi';
 import { kuryePaneleGirebilirMi } from './MalzemeCekmeceleri/KuryeTeslimat/kuryeKimlikServisi';
 
 const KuryeUygulamaIcerigi: React.FC = () => {
@@ -19,13 +20,15 @@ const KuryeUygulamaIcerigi: React.FC = () => {
 export default function App() {
   return (
     <HataSiniri>
-      <TemaSaglayici>
-        <KullaniciSaglayici>
-          <main className="min-h-dvh bg-[#0C020E]">
-            <KuryeUygulamaIcerigi />
-          </main>
-        </KullaniciSaglayici>
-      </TemaSaglayici>
+      <SistemDurumuKapisi>
+        <TemaSaglayici>
+          <KullaniciSaglayici>
+            <main className="min-h-dvh bg-[#0C020E]">
+              <KuryeUygulamaIcerigi />
+            </main>
+          </KullaniciSaglayici>
+        </TemaSaglayici>
+      </SistemDurumuKapisi>
     </HataSiniri>
   );
 }
