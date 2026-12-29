@@ -72,7 +72,7 @@ public class DinleyiciServisi extends Service {
     public static final String EKSTRA_SURE_SN = "sure_sn";
 
     private static final String MARIADB_API_TABAN_URL = "https://api.afyonevlezzetleri.com.tr/api.php";
-    private static final String VARSAYILAN_PHP_API_ANAHTARI = "5v2rJMA9-afyonevlezzetleri-5v2rJMA9";
+    private static final String VARSAYILAN_PHP_API_ANAHTARI = "5v2rJMA95v2rJMA95v2rJMA95v2rJMA9";
 
     private static final String ESKI_GOREV_KANAL_ID = "afyon_kurye_gorev_kanali";
     private static final String GOREV_KANAL_ID = "afyon_kurye_gorev_kanali_sessiz_v2";

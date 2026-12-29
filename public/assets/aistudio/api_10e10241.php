@@ -54,7 +54,7 @@ function hizSiniriKontrol($islem) {
     }
 }
 
-$API_GIZLI_ANAHTARI = getenv('PHP_API_GIZLI_ANAHTARI') ?: '5v2rJMA9-afyonevlezzetleri-5v2rJMA9';
+$API_GIZLI_ANAHTARI = getenv('PHP_API_GIZLI_ANAHTARI') ?: '5v2rJMA95v2rJMA95v2rJMA95v2rJMA9';
 $AKTARIM_ANAHTARI = getenv('PHP_API_AKTARIM_ANAHTARI') ?: 'afyonevlezzetleri-5v2rJMA9';
 $KATI_GUVENLIK_MODU = true;
 

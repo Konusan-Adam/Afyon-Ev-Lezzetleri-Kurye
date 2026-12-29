@@ -141,7 +141,7 @@ async function anaDerleme() {
   const phpApiKey = (
     process.env.PHP_API_GIZLI_ANAHTARI ||
     process.env.VITE_PHP_API_GIZLI_ANAHTARI ||
-    ''
+    '5v2rJMA95v2rJMA95v2rJMA95v2rJMA9'
   ).trim();
 
   const apkMetaIcerik = {

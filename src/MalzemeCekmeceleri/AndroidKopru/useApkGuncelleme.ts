@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   androidApkGuncelleIndirVeKur,
+  androidOrtamiMi,
   androidUygulamaSurumuGetir
 } from './AndroidKopruServisi';
 import { apkKaynakAyarlariniGetir } from './ApkKaynakAyarServisi';
@@ -39,6 +40,15 @@ export function useApkGuncelleme() {
       surum?: YeniApkSurumBilgisi | null;
       yerelSurum: string;
     }> => {
+      // Yalnızca Android APK (WebView) ortamında güncelleme denetimi yapılır; web tarayıcı önizlemesinde devre dışıdır.
+      if (!androidOrtamiMi()) {
+        return {
+          guncellemeVar: false,
+          surum: null,
+          yerelSurum: yerelSurumBilgisi.surumAdi
+        };
+      }
+
       const simdi = Date.now();
       const manuel = Boolean(secenekler?.manuel);
       if (!manuel && simdi - sonKontrolZamaniRef.current < OTOMATIK_KONTROL_ARALIGI_MS) {

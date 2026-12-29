@@ -139,7 +139,7 @@ const PHP_API_GIZLI_ANAHTARI =
   (typeof import.meta !== 'undefined' &&
     ((import.meta as any).env?.VITE_PHP_API_GIZLI_ANAHTARI ||
       (import.meta as any).env?.PHP_API_GIZLI_ANAHTARI)) ||
-  '5v2rJMA9-afyonevlezzetleri-5v2rJMA9';
+  '5v2rJMA95v2rJMA95v2rJMA95v2rJMA9';
 
 function istekBasliklariOlustur(
   yetkiliMi: boolean,
